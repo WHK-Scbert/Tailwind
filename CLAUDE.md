@@ -1,4 +1,4 @@
-# Market Pulse: notes for Claude Code
+# Tailwind: notes for Claude Code
 
 The design spec is the source of truth for behaviour. README.md lists where the code differs from it and why.
 

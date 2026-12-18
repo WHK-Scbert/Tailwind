@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ ticker: string }> }): Promise<Metadata> {
   const { ticker } = await params;
-  return { title: `${decodeURIComponent(ticker).toUpperCase()} chart · Market Pulse` };
+  return { title: `${decodeURIComponent(ticker).toUpperCase()} chart · Tailwind` };
 }
 
 export default async function FullChartPage({ params }: { params: Promise<{ ticker: string }> }) {

@@ -63,7 +63,7 @@ export function PortfolioGrid({ items, now, claudeConfigured }: { items: Portfol
       {sorted.length === 0 && shownPending.length === 0 ? (
         <div className="card flex flex-col items-center px-6 py-14 text-center">
           <p className="serif text-3xl">No stocks yet</p>
-          <p className="mt-2 max-w-md text-sm text-fg2">Add a ticker and Market Pulse starts tracking its price, news and earnings, and scores its outlook from −5 to +5.</p>
+          <p className="mt-2 max-w-md text-sm text-fg2">Add a ticker and Tailwind starts tracking its price, news and earnings, and scores its outlook from −5 to +5.</p>
           <button className="btn btn-primary mt-5" onClick={() => setAdding(true)}>
             <span aria-hidden>+</span> Add your first stock
           </button>

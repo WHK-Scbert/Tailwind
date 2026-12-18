@@ -8,7 +8,7 @@ import "./globals.css";
 import { MarketStatus, NavLinks } from "@/components/Nav";
 
 export const metadata: Metadata = {
-  title: "Market Pulse",
+  title: "Tailwind",
   description: "Personal stock research dashboard",
   robots: { index: false, follow: false },
 };
@@ -41,7 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/" className="flex shrink-0 items-center gap-2.5" style={{ color: "var(--text)" }}>
               <Logo />
               <span className="hidden text-[15px] font-semibold tracking-tight sm:inline">
-                Market <span className="brand-text">Pulse</span>
+                <span className="brand-text">Tailwind</span>
               </span>
             </Link>
             <div className="flex items-center gap-3">

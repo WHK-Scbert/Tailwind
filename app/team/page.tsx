@@ -6,7 +6,7 @@ import { sampleMode } from "@/lib/team/sample";
 import { LIMITS } from "@/lib/team/types";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Agent team · Market Pulse" };
+export const metadata: Metadata = { title: "Agent team · Tailwind" };
 
 export default async function TeamPage({ searchParams }: { searchParams: Promise<{ ticker?: string }> }) {
   const { ticker } = await searchParams;

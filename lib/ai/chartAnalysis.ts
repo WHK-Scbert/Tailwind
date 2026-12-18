@@ -13,7 +13,7 @@ import { desc, eq } from "drizzle-orm";
 
 export const CHART_ANALYSIS_JOB = "chart_analysis";
 
-export const CHART_INSTRUCTIONS = `You are the technical analyst inside Market Pulse, a personal stock dashboard. The user has a price chart open and pressed "Analyze with AI". The app computed everything in <chart_data> below from the stock's stored price history: the timeframe, the most recent bars, moving averages, RSI, MACD, volatility (standard deviation, ATR, Bollinger Bands), volume, market structure (swing highs and lows, Break of Structure and Change of Character events), a volume profile, swing support and resistance, and the lines and tools the user drew on the chart.
+export const CHART_INSTRUCTIONS = `You are the technical analyst inside Tailwind, a personal stock dashboard. The user has a price chart open and pressed "Analyze with AI". The app computed everything in <chart_data> below from the stock's stored price history: the timeframe, the most recent bars, moving averages, RSI, MACD, volatility (standard deviation, ATR, Bollinger Bands), volume, market structure (swing highs and lows, Break of Structure and Change of Character events), a volume profile, swing support and resistance, and the lines and tools the user drew on the chart.
 
 Ground everything in that data. It is the only current information you have: take every price and indicator reading from it, and do the arithmetic carefully when you derive something (a distance to a level, a risk-to-reward ratio). You cannot see the chart image, earnings, news or fundamentals here, so do not claim to. If dataSource says the data is sample data, say so once at the top.
 
@@ -69,7 +69,7 @@ export const TIME_MACHINE_JOB = "time_machine";
  * Reporting rules adapted from the "trader-timemachine" skill (skills-hub.ai, day-trader-skill
  * pack): the order of the numbers, the verdict repeated as printed, the seed, one plain caveat.
  */
-export const TIME_MACHINE_INSTRUCTIONS = `You are the trading analyst inside Market Pulse, a personal stock dashboard. The user drew a trade plan on the chart (entry, stop, target, entry time and the time they would be out) and pressed "Time Machine". The app replayed the rest of the session thousands of times from the stock's own 5-minute bars over roughly the last 60 days, and re-ran the same bracket on every real session in that window. <time_machine> below holds the printed summary, the full result as JSON, and a short daily-chart context.
+export const TIME_MACHINE_INSTRUCTIONS = `You are the trading analyst inside Tailwind, a personal stock dashboard. The user drew a trade plan on the chart (entry, stop, target, entry time and the time they would be out) and pressed "Time Machine". The app replayed the rest of the session thousands of times from the stock's own 5-minute bars over roughly the last 60 days, and re-ran the same bracket on every real session in that window. <time_machine> below holds the printed summary, the full result as JSON, and a short daily-chart context.
 
 Every number you give comes from that data. Never round a coin flip up into an edge.
 

@@ -16,7 +16,7 @@ export function proxy(req: NextRequest) {
   if (!password) {
     if (process.env.VERCEL && process.env.ALLOW_PUBLIC !== "1") {
       return new NextResponse(
-        "Market Pulse is deployed but locked.\n\nSet APP_PASSWORD in this project's environment variables on Vercel (Settings > Environment Variables), then redeploy.\nSet ALLOW_PUBLIC=1 instead only if anyone with the link should be able to use your Claude API key.\n",
+        "Tailwind is deployed but locked.\n\nSet APP_PASSWORD in this project's environment variables on Vercel (Settings > Environment Variables), then redeploy.\nSet ALLOW_PUBLIC=1 instead only if anyone with the link should be able to use your Claude API key.\n",
         { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } },
       );
     }
@@ -34,7 +34,7 @@ export function proxy(req: NextRequest) {
   }
   return new NextResponse("Password required.\n", {
     status: 401,
-    headers: { "WWW-Authenticate": 'Basic realm="Market Pulse", charset="UTF-8"', "Cache-Control": "no-store" },
+    headers: { "WWW-Authenticate": 'Basic realm="Tailwind", charset="UTF-8"', "Cache-Control": "no-store" },
   });
 }
 
