@@ -6,6 +6,7 @@ import { isMarketOpen } from "@/lib/market/hours";
 
 const LINKS = [
   { href: "/", label: "Portfolio", match: (p: string) => p === "/" || p.startsWith("/stock") },
+  { href: "/chart", label: "Chart", match: (p: string) => p.startsWith("/chart") },
   { href: "/team", label: "Agent team", match: (p: string) => p.startsWith("/team") },
   { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings") },
 ];
