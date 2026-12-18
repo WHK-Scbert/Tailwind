@@ -85,9 +85,11 @@ interface Props {
   onClose: () => void;
   /** Trades to mark on the chart, or null to clear them. */
   onTrades: (markers: TradeMarker[] | null) => void;
+  /** Bring the chart to one trade, from its entry bar to its exit bar. */
+  onFocusTrade?: (from: string, to: string) => void;
 }
 
-export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClose, onTrades }: Props) {
+export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClose, onTrades, onFocusTrade }: Props) {
   const [list, setList] = useState<SavedStrategy[]>([]);
   const [durable, setDurable] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -110,6 +112,15 @@ export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClos
   useEffect(() => setResult(null), [timeframe]);
   const [runErr, setRunErr] = useState<string | null>(null);
   const [showOnChart, setShowOnChart] = useState(true);
+  // The trade row last clicked, by its place in result.trades; cleared when a new result arrives.
+  const [picked, setPicked] = useState<{ result: BacktestResult; index: number } | null>(null);
+  const pickTrade = (index: number) => {
+    if (!result) return;
+    const t = result.trades[index];
+    setPicked({ result, index });
+    setShowOnChart(true);
+    onFocusTrade?.(t.entryDate, t.exitDate);
+  };
 
   // ----- saved strategies -----
   useEffect(() => {
@@ -379,7 +390,7 @@ export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClos
                 <button className="btn w-full justify-center" aria-pressed={showOnChart} onClick={() => setShowOnChart((v) => !v)}>
                   {showOnChart ? "Hide trades on the chart" : "Show trades on the chart"}
                 </button>
-                <ResultView r={result} timeframe={timeframe} />
+                <ResultView r={result} timeframe={timeframe} picked={picked?.result === result ? picked.index : null} onPick={onFocusTrade ? pickTrade : undefined} />
               </>
             )}
           </>
@@ -577,7 +588,7 @@ function BuildView({
   );
 }
 
-function ResultView({ r, timeframe }: { r: BacktestResult; timeframe: Timeframe }) {
+function ResultView({ r, timeframe, picked, onPick }: { r: BacktestResult; timeframe: Timeframe; picked: number | null; onPick?: (index: number) => void }) {
   const good = r.returnPct >= 0;
   const stats: [string, string, string?][] = [
     ["Final equity", money(r.endEquity)],
@@ -609,6 +620,7 @@ function ResultView({ r, timeframe }: { r: BacktestResult; timeframe: Timeframe 
       <p className="num text-[11px] text-fg3">
         {r.from} to {r.to} · {r.bars} {TIMEFRAME_LABEL[timeframe].toLowerCase()} bars{r.openAtEnd ? " · last trade closed at the final bar" : ""}
       </p>
+      {r.trades.length > 0 && onPick && <p className="text-[11px] text-fg3">Click a trade to see it on the chart.</p>}
       {r.trades.length > 0 ? (
         <div className="max-h-64 overflow-y-auto rounded-lg border border-line">
           <table className="w-full text-[11px]">
@@ -621,8 +633,17 @@ function ResultView({ r, timeframe }: { r: BacktestResult; timeframe: Timeframe 
               </tr>
             </thead>
             <tbody className="num">
-              {[...r.trades].reverse().map((t, i) => (
-                <tr key={i} className="border-t border-line/60">
+              {r.trades.map((t, index) => ({ t, index })).reverse().map(({ t, index }) => (
+                <tr
+                  key={index}
+                  className={`border-t border-line/60 ${onPick ? "cursor-pointer hover:bg-raised focus-visible:bg-raised focus-visible:outline-none" : ""}`}
+                  style={picked === index ? { background: "color-mix(in srgb, var(--accent) 16%, transparent)", boxShadow: "inset 2px 0 0 var(--accent)" } : undefined}
+                  onClick={onPick ? () => onPick(index) : undefined}
+                  onKeyDown={onPick ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(index); } } : undefined}
+                  tabIndex={onPick ? 0 : undefined}
+                  aria-current={picked === index ? "true" : undefined}
+                  title={onPick ? "Show this trade on the chart" : undefined}
+                >
                   <td className="px-2 py-1">
                     {t.entryDate}
                     <div className="text-fg3">{t.entryPrice.toFixed(2)}</div>

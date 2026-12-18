@@ -784,7 +784,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           />
         )}
         {btOpen && data && (
-          <BacktestPanel ticker={ticker} daily={data.candles} timeframe={timeframe} onClose={() => setBtOpen(false)} onTrades={setTradeMarkers} />
+          <BacktestPanel ticker={ticker} daily={data.candles} timeframe={timeframe} onClose={() => setBtOpen(false)} onTrades={setTradeMarkers} onFocusTrade={(from, to) => pane.current?.focusDates(from, to)} />
         )}
         {aiOpen && <AiPanel ticker={ticker} timeframeLabel={TIMEFRAME_LABEL[timeframe]} getContext={getContext} onPlotLevels={plotLevels} onClose={() => setAiOpen(false)} />}
       </div>

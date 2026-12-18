@@ -12,14 +12,12 @@ export function StockCard({ item, now }: { item: PortfolioItem; now: number }) {
   const hue = score ? scoreHue(score.outlook) : "var(--text-3)";
   return (
     <article className="card card-hover relative flex h-full flex-col overflow-hidden p-5">
+      {/* The whole card opens the stock page. The link sits on top of everything, so it is a direct child of the card. */}
+      <Link href={`/stock/${encodeURIComponent(stock.ticker)}`} className="absolute inset-0 z-10 rounded-[inherit]" aria-label={`${stock.ticker}, ${stock.name}: open the analysis page`} />
       <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 h-44 w-44 rounded-full blur-2xl" style={{ background: `radial-gradient(closest-side, color-mix(in srgb, ${hue} 22%, transparent), transparent)` }} />
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="num text-xl font-semibold leading-tight">
-            <Link href={`/stock/${encodeURIComponent(stock.ticker)}`} className="after:absolute after:inset-0 after:z-10" style={{ color: "var(--text)" }}>
-              {stock.ticker}
-            </Link>
-          </h3>
+          <h3 className="num text-xl font-semibold leading-tight">{stock.ticker}</h3>
           <p className="mt-0.5 truncate text-xs text-fg2" title={stock.name}>
             {stock.name}
           </p>
