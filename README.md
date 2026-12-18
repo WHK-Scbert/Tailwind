@@ -124,7 +124,7 @@ This creates `data/demo.pglite` with six sample stocks (NVDA, JPM, XOM, AAPL, MS
 
 ## Chart workspace
 
-The Chart tab of every stock is a full charting workspace (`components/chart/`), built on the open-source [Lightweight Charts](https://github.com/tradingview/lightweight-charts) library with Market Pulse's own interface.
+The **Chart** page (`/chart/[ticker]`, also in the top navigation) gives the chart the whole window, with a watchlist of your portfolio on the right and a symbol switcher: click the ticker or just start typing one, and Alt+↑ / Alt+↓ steps through the list. The same workspace also sits in the Chart tab of every stock, with a Full chart link. It is a full charting workspace (`components/chart/`), built on the open-source [Lightweight Charts](https://github.com/tradingview/lightweight-charts) library with Market Pulse's own interface.
 
 - **Timeframes and chart types:** daily, weekly and monthly bars (built from the stored daily candles); candles, hollow candles, bars, Heikin Ashi, line and area; linear, log and percent scales; range shortcuts; full screen; image download.
 - **Indicators:** SMA, EMA, Bollinger Bands, Volume (with a moving average), RSI, MACD, Standard Deviation and ATR. Add as many as you like from the Indicators menu; hover a legend row to hide it, change its settings or remove it.

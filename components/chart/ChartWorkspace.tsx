@@ -2,6 +2,7 @@
 // The chart workspace: a full charting surface for one stock. Top bar (timeframe, chart type,
 // indicators, scale, AI), drawing toolbar on the left, the chart with its legends in the middle,
 // the AI analysis panel on the right and range shortcuts underneath.
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AiLevel, ChartContext } from "@/lib/chart/context";
 import { marketStructure } from "@/lib/chart/structure";
@@ -86,7 +87,20 @@ function cleanDrawings(raw: unknown): Drawing[] {
 const fmtPrice = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(n) ? "–" : n.toFixed(2));
 const fmtVol = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : `${Math.round(n)}`);
 
-export function ChartWorkspace({ ticker }: { ticker: string }) {
+interface WorkspaceProps {
+  ticker: string;
+  /**
+   * embedded: a card inside the stock page's Chart tab, with a link to the full page.
+   * page: fills its parent on the dedicated chart page.
+   */
+  variant?: "embedded" | "page";
+  /** Page variant: open the symbol switcher when the ticker is clicked or a letter is typed. */
+  onSymbolSearch?: (initial?: string) => void;
+  /** Page variant: extra buttons at the right of the top bar (watchlist toggle). */
+  topBarExtra?: React.ReactNode;
+}
+
+export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, topBarExtra }: WorkspaceProps) {
   const [data, setData] = useState<CandleData | null>(null);
   const [err, setErr] = useState<ApiErr | null>(null);
   const [loading, setLoading] = useState(true);
@@ -297,6 +311,9 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
       } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
         e.preventDefault();
         removeDrawing(selectedId);
+      } else if (onSymbolSearch && !mod && !e.altKey && /^[a-zA-Z]$/.test(e.key)) {
+        e.preventDefault();
+        onSymbolSearch(e.key.toUpperCase());
       } else if (e.altKey && !mod) {
         const t = TOOLS.find((x) => x.key && `Key${x.key}` === e.code);
         if (t) {
@@ -309,7 +326,7 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, removeDrawing, menu, editing, tool, selectedId]);
+  }, [undo, redo, removeDrawing, menu, editing, tool, selectedId, onSymbolSearch]);
 
   // ----- render -----
   if (err) return <ErrorState err={err} onRetry={load} />;
@@ -368,13 +385,26 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
   return (
     <section
       ref={root}
-      className={fullscreen ? "flex h-screen w-screen flex-col bg-surface" : "card flex h-[720px] max-h-[88vh] min-h-[460px] flex-col overflow-hidden"}
+      className={
+        fullscreen
+          ? "flex h-screen w-screen flex-col bg-surface"
+          : variant === "page"
+            ? "flex h-full min-h-0 flex-col bg-surface"
+            : "card flex h-[720px] max-h-[88vh] min-h-[460px] flex-col overflow-hidden"
+      }
       aria-label={`${ticker} chart workspace`}
     >
       {/* Top bar */}
       <div className="relative z-30 flex items-center gap-1 border-b border-line px-2 py-1">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          <span className="num px-1.5 text-sm font-semibold">{ticker}</span>
+          {onSymbolSearch ? (
+            <button className={`${BAR_BTN} num font-semibold text-fg`} onClick={() => onSymbolSearch()} aria-label={`Symbol ${ticker}, change symbol`} title="Change symbol (or just start typing a ticker)">
+              <Icon name="search" size={15} />
+              {ticker}
+            </button>
+          ) : (
+            <span className="num px-1.5 text-sm font-semibold">{ticker}</span>
+          )}
           <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
           <div role="group" aria-label="Timeframe" className="flex">
             {TIMEFRAMES.map((tf) => (
@@ -412,14 +442,21 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
             <Icon name="redo" />
           </button>
         </div>
+        {variant === "embedded" && (
+          <Link href={`/chart/${encodeURIComponent(ticker)}`} className={`${BAR_BTN} whitespace-nowrap`} style={{ color: "var(--text-2)" }} title="Open the full chart page">
+            <Icon name="open" size={15} /> Full chart
+          </Link>
+        )}
         <button className={ICON_BTN} onClick={screenshot} aria-label="Download chart image" title="Download chart image">
           <Icon name="camera" />
         </button>
         <button className={ICON_BTN} onClick={toggleFullscreen} aria-pressed={fullscreen} aria-label={fullscreen ? "Exit full screen" : "Full screen"} title={fullscreen ? "Exit full screen (Esc)" : "Full screen"}>
           <Icon name={fullscreen ? "collapse" : "expand"} />
         </button>
+        {topBarExtra}
         <button className="btn btn-primary ml-1 h-8 shrink-0 whitespace-nowrap py-0" aria-pressed={aiOpen} onClick={() => setAiOpen((o) => !o)}>
-          <Icon name="spark" /> Analyze with AI
+          <Icon name="spark" /> <span className="hidden sm:inline">Analyze with AI</span>
+          <span className="sm:hidden">AI</span>
         </button>
 
         {menu && <div className="fixed inset-0 z-30" onClick={() => setMenu(null)} aria-hidden />}

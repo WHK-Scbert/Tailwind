@@ -78,6 +78,15 @@ const PATHS = {
   ),
   indicators: <path d="M3 15l4-5 3 3 4-7 3 4M3 17.500h14" />,
   chevron: <path d="M6 8l4 4 4-4" />,
+  search: (
+    <>
+      <circle cx="8.5" cy="8.5" r="5" />
+      <path d="M12.3 12.3L17 17" />
+    </>
+  ),
+  list: <path d="M7 5h10M7 10h10M7 15h10M3.5 5h.01M3.5 10h.01M3.5 15h.01" />,
+  back: <path d="M12 4l-6 6 6 6" />,
+  open: <path d="M11 3h6v6M17 3l-8 8M14 12v4.5H3.5V6H8" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;
