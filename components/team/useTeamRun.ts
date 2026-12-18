@@ -2,7 +2,7 @@
 // Drives one team run from the browser: the lead agent plans, agents work in parallel,
 // the lead reviews and sends agents back for more, then writes the briefing.
 // Each step is its own request, so no single request runs for long.
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { newId, type AgentRound, type Review, type RunState, type Source, type StreamEvent, type TeamSpec } from "@/lib/team/types";
 
 interface ApiFailure {
@@ -24,12 +24,32 @@ class StoppedError extends Error {}
 
 type Assignment = { agentId: string; command: string };
 
+// The run lives outside React, in this module: it keeps going, and stays on screen,
+// when the user opens another page of the app and comes back. A full reload still ends it.
+const abortRef: { current: AbortController | null } = { current: null };
+const confirmedRef = { current: false };
+const passwordRef = { current: "" };
+const latest: { current: RunState | null } = { current: null };
+const finishedRef: { current: ((run: RunState) => void) | null } = { current: null };
+const listeners = new Set<() => void>();
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+};
+const setRun = (r: RunState | null) => {
+  latest.current = r;
+  listeners.forEach((fn) => fn());
+};
+
+/** The password typed for the last run in this visit, so coming back to the page does not ask again. Memory only. */
+export const lastTeamPassword = () => passwordRef.current;
+
 export function useTeamRun(onFinished: (run: RunState) => void) {
-  const [run, setRun] = useState<RunState | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const confirmedRef = useRef(false);
-  const passwordRef = useRef("");
-  const latest = useRef<RunState | null>(null);
+  const run = useSyncExternalStore(subscribe, () => latest.current, () => null);
+  // A run started before the page was left reports to whichever workspace is on screen when it ends.
+  useEffect(() => {
+    finishedRef.current = onFinished;
+  }, [onFinished]);
 
   const update = useCallback((fn: (r: RunState) => RunState) => {
     // Applied to the ref straight away, not inside setRun: React runs a state updater later,
@@ -196,7 +216,7 @@ export function useTeamRun(onFinished: (run: RunState) => void) {
           }
         });
         update((r) => ({ ...r, phase: "done", costUsd: r.costUsd + cost }));
-        if (latest.current) onFinished(latest.current);
+        if (latest.current) finishedRef.current?.(latest.current);
       } catch (e) {
         const stopped = e instanceof StoppedError;
         update((r) => ({
@@ -209,14 +229,11 @@ export function useTeamRun(onFinished: (run: RunState) => void) {
         }));
       }
     },
-    [onFinished, post, readStream, runAgent, update],
+    [post, readStream, runAgent, update],
   );
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
-  const show = useCallback((r: RunState | null) => {
-    latest.current = r;
-    setRun(r);
-  }, []);
+  const show = useCallback((r: RunState | null) => setRun(r), []);
 
   const busy = run ? ["planning", "working", "reviewing", "writing"].includes(run.phase) : false;
   return { run, busy, start, stop, show };

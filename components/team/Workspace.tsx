@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_TEAM, GOAL_EXAMPLES, LIMITS, blankAgent, newId, sanitizeTeam, type RunState, type TeamSpec } from "@/lib/team/types";
 import { RunBoard } from "./RunBoard";
 import { TeamEditor } from "./TeamEditor";
-import { useTeamRun } from "./useTeamRun";
+import { lastTeamPassword, useTeamRun } from "./useTeamRun";
 
 const TEAMS_KEY = "market-pulse.teams.v1";
 const RUNS_KEY = "market-pulse.team-runs.v1";
@@ -47,7 +47,7 @@ function save(key: string, value: unknown) {
 }
 
 export function Workspace({ claudeConfigured, initialGoal, lock = "open" }: { claudeConfigured: boolean; initialGoal: string; lock?: "open" | "password" | "unset" }) {
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState(lastTeamPassword);
   const [custom, setCustom] = useState<TeamSpec[]>([]);
   const [selectedId, setSelectedId] = useState(DEFAULT_TEAM.id);
   const [history, setHistory] = useState<RunState[]>([]);
@@ -178,11 +178,9 @@ export function Workspace({ claudeConfigured, initialGoal, lock = "open" }: { cl
         (e: Error) => setSaveError(e.message),
       );
     }
-    setHistory((prev) => {
-      const next = [r, ...prev.filter((x) => x.id !== r.id)].slice(0, remoteRef.current ? KEEP_RUNS_REMOTE : KEEP_RUNS);
-      save(RUNS_KEY, next.slice(0, KEEP_RUNS));
-      return next;
-    });
+    // Saved here, not inside the state update: a run can finish while this page is not on screen.
+    save(RUNS_KEY, [r, ...load<RunState[]>(RUNS_KEY, []).filter((x) => x.id !== r.id)].slice(0, KEEP_RUNS));
+    setHistory((prev) => [r, ...prev.filter((x) => x.id !== r.id)].slice(0, remoteRef.current ? KEEP_RUNS_REMOTE : KEEP_RUNS));
   }, []);
   const { run, busy, start, stop, show } = useTeamRun(onFinished);
 
@@ -354,6 +352,7 @@ export function Workspace({ claudeConfigured, initialGoal, lock = "open" }: { cl
                   </button>
                   <span className="shrink-0 text-xs text-fg2">
                     {h.teamName} · {new Date(h.startedAt).toLocaleDateString()}
+                    {typeof h.costUsd === "number" && <span className="num"> · ${h.costUsd.toFixed(2)}</span>}
                   </span>
                 </li>
               ))}

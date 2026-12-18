@@ -81,6 +81,9 @@ function RoundView({ r, open }: { r: AgentRound; open: boolean }) {
   );
 }
 
+/** Claude cost of a run: cents, or tenths of a cent while it is still under ten cents. */
+const money = (usd: number) => `$${usd.toFixed(usd > 0 && usd < 0.1 ? 3 : 2)}`;
+
 export function RunBoard({ run, team }: { run: RunState; team: TeamSpec }) {
   const busy = ["planning", "working", "reviewing", "writing"].includes(run.phase);
   const lastReview = run.reviews[run.reviews.length - 1];
@@ -92,7 +95,11 @@ export function RunBoard({ run, team }: { run: RunState; team: TeamSpec }) {
           {PHASE_TEXT[run.phase]}
           {run.phase === "working" && run.round > 1 ? ` (follow-up ${run.round - 1})` : ""}
         </span>
-        <span className="num text-xs text-fg2">Estimated cost so far ${run.costUsd.toFixed(3)}</span>
+        {busy ? (
+          <span className="num text-xs text-fg2">Estimated cost so far {money(run.costUsd)}</span>
+        ) : (
+          <span className="pill num">Run cost {money(run.costUsd)}</span>
+        )}
       </div>
 
       {run.error && (
