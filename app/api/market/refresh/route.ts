@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   const body = await readJson<{ confirm: boolean; force: boolean }>(req);
   try {
     const quoteErrors: string[] = [];
-    for (const s of listStocks()) {
+    for (const s of await listStocks()) {
       try {
         await refreshQuote(s.id, s.ticker);
       } catch (e) {
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     if (!aiConfigured()) {
       return NextResponse.json({ ok: true, quotesOnly: true, quoteErrors, note: "Claude is not configured, so only prices were refreshed." });
     }
-    assertBudget(Boolean(body.confirm));
+    await assertBudget(Boolean(body.confirm));
     const brief = await runMarketBrief({ confirm: true, force: Boolean(body.force) });
     const cards = await scoreAllStocks({ confirm: true });
     return NextResponse.json({ ok: brief.ok, brief, cards, quoteErrors });

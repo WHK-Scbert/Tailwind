@@ -113,7 +113,7 @@ async function runTurn(job: string, key: ModelKey, base: Omit<Beta.MessageCreate
       });
     }
     const msg = await stream.finalMessage();
-    costUsd += logUsage(job, msg.model || model, usageOf(msg.usage));
+    costUsd += await logUsage(job, msg.model || model, usageOf(msg.usage));
     content.push(...msg.content);
     if (msg.container?.id) container = msg.container.id;
 

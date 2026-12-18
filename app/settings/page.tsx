@@ -7,12 +7,12 @@ import { JOBS } from "@/lib/ai/models";
 import { dataSourceLabel } from "@/lib/data/composite";
 import { allFactors } from "@/lib/queries";
 import { getSettings } from "@/lib/settings";
+import { getDbHandle } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default function SettingsPage() {
-  const s = getSettings();
-  const u = usageSummary();
+export default async function SettingsPage() {
+  const [s, u, factorList, db] = await Promise.all([getSettings(), usageSummary(), allFactors(), getDbHandle()]);
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Settings</h1>
@@ -23,6 +23,14 @@ export default function SettingsPage() {
         <ul className="mt-2 space-y-1">
           <li>Claude: {aiConfigured() ? "configured" : "not configured (add ANTHROPIC_API_KEY to .env.local)"}</li>
           <li>Market data: {dataSourceLabel()}</li>
+          <li>
+            Database:{" "}
+            {db.kind === "postgres"
+              ? `Postgres at ${db.location}. Your portfolio, scores, analyses and team research are kept.`
+              : db.location === ":memory:"
+                ? "in memory only. Everything is lost when the server restarts. Set DATABASE_URL to a Neon connection string to keep it."
+                : `local folder ${db.location}`}
+          </li>
           <li>Scheduler: {process.env.ENABLE_SCHEDULER === "true" ? "running inside the web server" : "off in the web server (run npm run jobs, or set ENABLE_SCHEDULER=true)"}</li>
           <li>
             Models: {Object.entries(JOBS).map(([k, v]) => `${k.replace("_", " ")} ${v.model}`).join(" · ")}
@@ -106,7 +114,7 @@ export default function SettingsPage() {
           </div>
         </div>
       </section>
-      <FactorEditor initial={allFactors()} />
+      <FactorEditor initial={factorList} />
       <SettingsForm initial={s} />
     </div>
   );

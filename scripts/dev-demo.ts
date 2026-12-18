@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 
 const env = { ...process.env, DATABASE_URL: "file:./data/demo.db", MARKET_DATA_PROVIDER: "fixture" };
-if (!fs.existsSync("data/demo.db")) {
+if (!fs.existsSync("data/demo.pglite")) {
   console.log("No demo database yet; creating it with npm run db:demo first.");
   const r = spawn(process.platform === "win32" ? "npx.cmd" : "npx", ["tsx", "scripts/demo-data.ts"], { stdio: "inherit", env, shell: process.platform === "win32" });
   await new Promise((res) => r.on("exit", res));

@@ -16,7 +16,11 @@ export const maxDuration = 180;
 export async function GET(_req: Request, { params }: { params: Promise<{ ticker: string }> }) {
   const { ticker, stock } = await tickerParam(params);
   if (!stock) return notFound(ticker);
-  return NextResponse.json({ analysis: analysisView(stock.id) });
+  try {
+    return NextResponse.json({ analysis: await analysisView(stock.id) });
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ ticker: string }> }) {
@@ -26,7 +30,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ticker:
   // Fail fast with a normal JSON error before the stream starts.
   try {
     if (!aiConfigured()) throw new AiNotConfiguredError();
-    assertBudget(Boolean(body.confirm));
+    await assertBudget(Boolean(body.confirm));
   } catch (e) {
     return handleError(e);
   }

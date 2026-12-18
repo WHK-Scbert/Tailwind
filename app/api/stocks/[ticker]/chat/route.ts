@@ -16,7 +16,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ticker:
   try {
     const { messages, confirm } = parseChatBody(await req.json().catch(() => null));
     const client = getClient(); // throws AiNotConfiguredError when no key is set
-    assertBudget(confirm);
+    await assertBudget(confirm);
     const snapshot = await buildChatSnapshot(stock.ticker);
     if (snapshot === null) return notFound(ticker);
     return streamChatReply({ client, snapshot, messages, signal: req.signal });

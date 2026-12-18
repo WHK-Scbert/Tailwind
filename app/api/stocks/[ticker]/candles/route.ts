@@ -9,5 +9,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ ticker: 
   if (!stock) return notFound(ticker);
   const r = new URL(req.url).searchParams.get("range") ?? "6M";
   const range = (r in RANGES ? r : "6M") as Range;
-  return NextResponse.json(candleView(stock.id, range));
+  return NextResponse.json(await candleView(stock.id, range));
 }

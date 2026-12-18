@@ -1,7 +1,8 @@
 "use client";
-// Agent team workspace. Teams and past runs are kept in this browser (localStorage),
-// so they survive server restarts and redeploys.
-import { useCallback, useEffect, useMemo, useState } from "react";
+// Agent team workspace. Teams and past runs are kept in the database when the server has a
+// lasting one (/api/team/store), so they follow you to any browser. This browser's
+// localStorage holds a copy for a fast first paint, and is the only store otherwise.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_TEAM, GOAL_EXAMPLES, LIMITS, blankAgent, newId, sanitizeTeam, type RunState, type TeamSpec } from "@/lib/team/types";
 import { RunBoard } from "./RunBoard";
 import { TeamEditor } from "./TeamEditor";
@@ -10,7 +11,23 @@ import { useTeamRun } from "./useTeamRun";
 const TEAMS_KEY = "market-pulse.teams.v1";
 const RUNS_KEY = "market-pulse.team-runs.v1";
 const SELECTED_KEY = "market-pulse.team-selected.v1";
+const SYNCED_KEY = "market-pulse.team-synced.v1";
 const KEEP_RUNS = 8;
+/** With the database behind it, the list can be longer than localStorage comfortably holds. */
+const KEEP_RUNS_REMOTE = 30;
+const STORE_URL = "/api/team/store";
+
+const usableRun = (r: RunState) => Boolean(r && r.team && Array.isArray(r.team.agents));
+
+async function putDoc(kind: "team" | "run", doc: TeamSpec | RunState) {
+  const res = await fetch(STORE_URL, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, doc }) });
+  if (!res.ok) throw new Error(`Saving the ${kind} failed (${res.status}).`);
+}
+
+async function deleteDoc(kind: "team" | "run", id: string) {
+  const res = await fetch(`${STORE_URL}?kind=${kind}&id=${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(`Deleting the ${kind} failed (${res.status}).`);
+}
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -35,23 +52,116 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
   const [history, setHistory] = useState<RunState[]>([]);
   const [goal, setGoal] = useState(initialGoal);
   const [ready, setReady] = useState(false);
+  /** True once the server has said it keeps teams and runs. */
+  const [remote, setRemote] = useState(false);
+  const remoteRef = useRef(false);
+  const [saveError, setSaveError] = useState("");
+  /** Team edits waiting to be sent: typing in the editor saves once it pauses, not on every key. */
+  const pending = useRef(new Map<string, { team: TeamSpec; timer: ReturnType<typeof setTimeout> }>());
+
+  const sendTeam = useCallback((t: TeamSpec) => {
+    putDoc("team", t).then(
+      () => setSaveError(""),
+      (e: Error) => setSaveError(e.message),
+    );
+  }, []);
+  const queueTeam = useCallback(
+    (t: TeamSpec) => {
+      const waiting = pending.current.get(t.id);
+      if (waiting) clearTimeout(waiting.timer);
+      const timer = setTimeout(() => {
+        pending.current.delete(t.id);
+        sendTeam(t);
+      }, 700);
+      pending.current.set(t.id, { team: t, timer });
+    },
+    [sendTeam],
+  );
 
   useEffect(() => {
-    const teams = load<unknown[]>(TEAMS_KEY, [])
-      .map(sanitizeTeam)
-      .filter((t): t is TeamSpec => t !== null)
-      .map((t) => ({ ...t, builtin: false }));
+    let cancelled = false;
+    const clean = (list: unknown[]) =>
+      list
+        .map(sanitizeTeam)
+        .filter((t): t is TeamSpec => t !== null)
+        .map((t) => ({ ...t, builtin: false }));
+    let teams = clean(load<unknown[]>(TEAMS_KEY, []));
+    let runs = load<RunState[]>(RUNS_KEY, []).filter(usableRun);
     const saved = load<string>(SELECTED_KEY, DEFAULT_TEAM.id);
-    setCustom(teams);
-    setHistory(load<RunState[]>(RUNS_KEY, []).filter((r) => r && r.team && Array.isArray(r.team.agents)));
-    setSelectedId(teams.some((t) => t.id === saved) ? saved : DEFAULT_TEAM.id);
-    setReady(true);
+    const apply = () => {
+      setCustom(teams);
+      setHistory(runs);
+      setSelectedId(teams.some((t) => t.id === saved) ? saved : DEFAULT_TEAM.id);
+    };
+    apply();
+
+    (async () => {
+      try {
+        const res = await fetch(STORE_URL, { signal: AbortSignal.timeout(8000) });
+        if (!res.ok) return;
+        const store = (await res.json()) as { durable: boolean; teams: unknown[]; runs: RunState[] };
+        if (!store.durable || cancelled) return;
+        let serverTeams = clean(store.teams);
+        let serverRuns = store.runs.filter(usableRun);
+        // First contact from this browser: carry over what it already holds. After that the
+        // database wins, so a team deleted elsewhere does not come back from here.
+        if (!load<boolean>(SYNCED_KEY, false)) {
+          const newTeams = teams.filter((t) => !serverTeams.some((s) => s.id === t.id));
+          const newRuns = runs.filter((r) => !serverRuns.some((s) => s.id === r.id));
+          await Promise.all([...newTeams.map((t) => putDoc("team", t)), ...newRuns.map((r) => putDoc("run", r))]);
+          serverTeams = [...serverTeams, ...newTeams];
+          serverRuns = [...serverRuns, ...newRuns].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, KEEP_RUNS_REMOTE);
+          save(SYNCED_KEY, true);
+        }
+        if (cancelled) return;
+        teams = serverTeams;
+        runs = serverRuns;
+        save(TEAMS_KEY, teams);
+        save(RUNS_KEY, runs.slice(0, KEEP_RUNS));
+        remoteRef.current = true;
+        setRemote(true);
+        apply();
+      } catch {
+        // Offline or the database is unreachable: carry on with this browser's copy.
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    })();
+
+    const waiting = pending.current;
+    const flush = () => {
+      for (const { team: t, timer } of waiting.values()) {
+        clearTimeout(timer);
+        // keepalive lets the request finish while the page is closing.
+        void fetch(STORE_URL, { method: "PUT", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "team", doc: t }) }).catch(() => {});
+      }
+      waiting.clear();
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
   }, []);
 
   const teams = useMemo(() => [DEFAULT_TEAM, ...custom], [custom]);
   const team = teams.find((t) => t.id === selectedId) ?? DEFAULT_TEAM;
 
   const persistTeams = (next: TeamSpec[]) => {
+    if (remoteRef.current) {
+      for (const t of next) if (custom.find((c) => c.id === t.id) !== t) queueTeam(t);
+      for (const c of custom) {
+        if (next.some((t) => t.id === c.id)) continue;
+        const waiting = pending.current.get(c.id);
+        if (waiting) clearTimeout(waiting.timer);
+        pending.current.delete(c.id);
+        deleteDoc("team", c.id).then(
+          () => setSaveError(""),
+          (e: Error) => setSaveError(e.message),
+        );
+      }
+    }
     setCustom(next);
     save(TEAMS_KEY, next);
   };
@@ -61,9 +171,15 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
   };
 
   const onFinished = useCallback((r: RunState) => {
+    if (remoteRef.current) {
+      putDoc("run", r).then(
+        () => setSaveError(""),
+        (e: Error) => setSaveError(e.message),
+      );
+    }
     setHistory((prev) => {
-      const next = [r, ...prev.filter((x) => x.id !== r.id)].slice(0, KEEP_RUNS);
-      save(RUNS_KEY, next);
+      const next = [r, ...prev.filter((x) => x.id !== r.id)].slice(0, remoteRef.current ? KEEP_RUNS_REMOTE : KEEP_RUNS);
+      save(RUNS_KEY, next.slice(0, KEEP_RUNS));
       return next;
     });
   }, []);
@@ -130,7 +246,14 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
         <div className="mt-4">
           <TeamEditor team={team} disabled={busy} onChange={(t) => persistTeams(custom.map((x) => (x.id === t.id ? t : x)))} />
         </div>
-        <p className="mt-3 text-xs text-fg2">Your teams and past runs are saved in this browser only.</p>
+        <p className="mt-3 text-xs text-fg2">
+          {remote ? "Your teams and past runs are saved in the database, so they are here in any browser." : "Your teams and past runs are saved in this browser only."}
+        </p>
+        {saveError && (
+          <p role="alert" className="mt-1 text-xs" style={{ color: "var(--warn)" }}>
+            {saveError} This browser still has a copy.
+          </p>
+        )}
       </section>
 
       <section aria-label="Run" className="min-w-0">

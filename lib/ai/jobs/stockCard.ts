@@ -21,8 +21,8 @@ export interface CardContext {
   briefId: number | null;
   tech: TechnicalScore;
   exposure: ExposureResult;
-  news: ReturnType<typeof loadCompanyNews>;
-  earnings: ReturnType<typeof loadEarnings>;
+  news: Awaited<ReturnType<typeof loadCompanyNews>>;
+  earnings: Awaited<ReturnType<typeof loadEarnings>>;
   system: string;
   user: string;
   hash: string;
@@ -38,19 +38,19 @@ export function checkCard(d: StockCardScore, newsIds: Set<string>): string[] {
   return errors;
 }
 
-export function prepareCard(stockId: number): CardContext {
-  const db = getDb();
-  const stock = db.select().from(stocks).where(eq(stocks.id, stockId)).get();
+export async function prepareCard(stockId: number): Promise<CardContext> {
+  const db = await getDb();
+  const [stock] = await db.select().from(stocks).where(eq(stocks.id, stockId));
   if (!stock) throw new Error(`Stock ${stockId} not found`);
-  const candles = loadCandles(stockId, 420);
+  const candles = await loadCandles(stockId, 420);
   const tech = technicalScore(snapshotFromCandles(candles));
-  const { briefId, map } = currentFactorScoreMap();
+  const { briefId, map } = await currentFactorScoreMap();
   const exposure = marketExposureScore(
-    exposuresFor(stockId).map((e) => ({ factor: e.factor, weight: e.weight })),
+    (await exposuresFor(stockId)).map((e) => ({ factor: e.factor, weight: e.weight })),
     map,
   );
-  const news = loadCompanyNews(stockId, 7).slice(0, 25);
-  const earnings = loadEarnings(stockId);
+  const news = (await loadCompanyNews(stockId, 7)).slice(0, 25);
+  const earnings = await loadEarnings(stockId);
   const today = nyToday();
   const input = {
     ticker: stock.ticker,
@@ -86,19 +86,19 @@ export function prepareCard(stockId: number): CardContext {
 }
 
 /** Store a validated Claude result as the stock's new score. */
-export function saveCard(ctx: CardContext, d: StockCardScore, model: string, hash = ctx.hash): number {
-  const db = getDb();
-  const w = getSettings().compositeWeights;
+export async function saveCard(ctx: CardContext, d: StockCardScore, model: string, hash = ctx.hash): Promise<number> {
+  const db = await getDb();
+  const w = (await getSettings()).compositeWeights;
   const sub = { market_exposure: ctx.exposure.score, technical: ctx.tech.score, news: d.news_score, earnings: d.earnings_score };
   const { outlook } = compositeOutlook(sub, w);
   const confidence = outlookConfidence(sub, { newsCount: ctx.news.length, missingTechnicalHistory: ctx.tech.missingHistory });
   const known = new Set(ctx.news.map((n) => n.id));
-  return db.transaction((tx) => {
+  return db.transaction(async (tx) => {
     for (const n of d.news_items) {
       if (!known.has(n.id)) continue;
-      tx.update(newsItems).set({ sentiment: n.sentiment, whyItMatters: n.why_it_matters }).where(eq(newsItems.id, n.id)).run();
+      await tx.update(newsItems).set({ sentiment: n.sentiment, whyItMatters: n.why_it_matters }).where(eq(newsItems.id, n.id));
     }
-    const row = tx
+    const [row] = await tx
       .insert(stockScores)
       .values({
         stockId: ctx.stock.id,
@@ -116,8 +116,7 @@ export function saveCard(ctx: CardContext, d: StockCardScore, model: string, has
         briefId: ctx.briefId,
         staleReason: null,
       })
-      .returning({ id: stockScores.id })
-      .get();
+      .returning({ id: stockScores.id });
     return row.id;
   });
 }
@@ -138,17 +137,17 @@ function evidence(ctx: CardContext, d: StockCardScore | null) {
  * If there is no previous score, store a code-only score (market and technical only)
  * so the card still shows something, tagged stale with the reason.
  */
-export function markCardStale(ctx: CardContext, reason: string) {
-  const db = getDb();
-  const prev = latestScore(ctx.stock.id);
+export async function markCardStale(ctx: CardContext, reason: string): Promise<number> {
+  const db = await getDb();
+  const prev = await latestScore(ctx.stock.id);
   if (prev) {
-    db.update(stockScores).set({ staleReason: reason }).where(eq(stockScores.id, prev.id)).run();
+    await db.update(stockScores).set({ staleReason: reason }).where(eq(stockScores.id, prev.id));
     return prev.id;
   }
-  const w = getSettings().compositeWeights;
+  const w = (await getSettings()).compositeWeights;
   const sub = { market_exposure: ctx.exposure.score, technical: ctx.tech.score, news: 0, earnings: 0 };
   const { outlook } = compositeOutlook(sub, w);
-  return db
+  const [row] = await db
     .insert(stockScores)
     .values({
       stockId: ctx.stock.id,
@@ -166,8 +165,8 @@ export function markCardStale(ctx: CardContext, reason: string) {
       briefId: ctx.briefId,
       staleReason: reason,
     })
-    .returning({ id: stockScores.id })
-    .get().id;
+    .returning({ id: stockScores.id });
+  return row.id;
 }
 
 export interface CardRunResult {
@@ -178,14 +177,14 @@ export interface CardRunResult {
 }
 
 export async function scoreStock(stockId: number, opts: { confirm?: boolean; force?: boolean; scheduled?: boolean } = {}): Promise<CardRunResult> {
-  const ctx = prepareCard(stockId);
-  const prev = latestScore(stockId);
+  const ctx = await prepareCard(stockId);
+  const prev = await latestScore(stockId);
   if (!opts.force && prev && prev.inputHash === ctx.hash && !prev.staleReason) return { ok: true, skipped: true, scoreId: prev.id };
   if (!aiConfigured()) {
-    const id = markCardStale(ctx, "Claude is not configured (no ANTHROPIC_API_KEY), so news and earnings are not scored.");
+    const id = await markCardStale(ctx, "Claude is not configured (no ANTHROPIC_API_KEY), so news and earnings are not scored.");
     return { ok: false, scoreId: id, error: "Claude is not configured" };
   }
-  if (!opts.scheduled) assertBudget(Boolean(opts.confirm));
+  if (!opts.scheduled) await assertBudget(Boolean(opts.confirm));
   const newsIds = new Set(ctx.news.map((n) => n.id));
   try {
     const res = await runStructured({
@@ -195,10 +194,10 @@ export async function scoreStock(stockId: number, opts: { confirm?: boolean; for
       user: ctx.user,
       check: (d) => checkCard(d, newsIds),
     });
-    return { ok: true, scoreId: saveCard(ctx, res.data, res.model) };
+    return { ok: true, scoreId: await saveCard(ctx, res.data, res.model) };
   } catch (e) {
     if (e instanceof AiOutputError) {
-      const id = markCardStale(ctx, `Latest scoring run failed validation: ${e.details.slice(0, 2).join("; ") || e.message}`);
+      const id = await markCardStale(ctx, `Latest scoring run failed validation: ${e.details.slice(0, 2).join("; ") || e.message}`);
       return { ok: false, scoreId: id, error: e.message };
     }
     throw e;
@@ -207,7 +206,7 @@ export async function scoreStock(stockId: number, opts: { confirm?: boolean; for
 
 /** Score every stock, one after another. Used after the market brief. */
 export async function scoreAllStocks(opts: { confirm?: boolean; force?: boolean; scheduled?: boolean } = {}) {
-  const ids = getDb().select({ id: stocks.id }).from(stocks).orderBy(desc(stocks.id)).all();
+  const ids = await (await getDb()).select({ id: stocks.id }).from(stocks).orderBy(desc(stocks.id));
   const results: (CardRunResult & { stockId: number })[] = [];
   for (const { id } of ids) {
     try {

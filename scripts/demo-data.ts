@@ -1,4 +1,4 @@
-// Offline demo: fills a separate database (data/demo.db by default) with sample stocks,
+// Offline demo: fills a separate database (data/demo.pglite by default) with sample stocks,
 // a sample market brief and sample scores, so the whole UI can be tried with no API keys.
 // Every headline is marked "[Sample]" and every Claude-written field says it is sample text.
 // No provider or Claude call is made.
@@ -6,7 +6,7 @@
 import "./env";
 process.env.DATABASE_URL = process.env.DEMO_DATABASE_URL ?? "file:./data/demo.db";
 
-const { resolveDbPath, getDb } = await import("../lib/db");
+const { getDb, getDbHandle } = await import("../lib/db");
 const { setProvider } = await import("../lib/data/composite");
 const { FixtureProvider } = await import("../lib/data/fixture");
 const { refreshMarketNews, ingestTicker, getStockByTicker } = await import("../lib/data/cache");
@@ -20,23 +20,22 @@ const { nyToday } = await import("../lib/market/hours");
 const { sql } = await import("drizzle-orm");
 
 setProvider(new FixtureProvider());
-const db = getDb();
-console.log(`Demo database: ${resolveDbPath()}`);
+const db = await getDb();
+console.log(`Demo database: ${(await getDbHandle()).location}`);
 
 // 1. Stocks with five years of sample prices, news and earnings.
 const TICKERS = ["NVDA", "JPM", "XOM", "AAPL", "MSFT", "UNH"];
 const fx = new FixtureProvider();
-const names = activeFactors().map((f) => f.name);
+const names = (await activeFactors()).map((f) => f.name);
 for (const [i, t] of TICKERS.entries()) {
-  let s = getStockByTicker(t);
+  let s = await getStockByTicker(t);
   if (!s) {
     const p = await fx.getCompanyProfile(t);
-    s = db
+    [s] = await db
       .insert(stocks)
       .values({ ticker: t, name: p.name, exchange: p.exchange ?? null, sector: p.sector ?? null, industry: p.industry ?? null, addedAt: new Date().toISOString(), sortOrder: i + 1, profileFetchedAt: new Date().toISOString() })
-      .returning()
-      .get();
-    saveExposures(s.id, heuristicExposures(s, names));
+      .returning();
+    await saveExposures(s.id, heuristicExposures(s, names));
   }
   await ingestTicker(s.id, t);
 }
@@ -74,14 +73,15 @@ const brief = MarketBrief.parse({
 });
 const problems = checkBrief(brief, names, new Set(ids), { webSources: [] });
 if (problems.length) throw new Error(`Sample brief failed validation: ${problems.join("; ")}`);
-const prev = latestBriefRow();
-const briefId = saveBrief(brief, { date: today, hash: `demo-${today}`, model: "sample data (no Claude)", webSources: [], prevBriefId: prev?.id ?? null, factors: activeFactors() });
-console.log(`Sample brief #${briefId} stored (${db.select({ n: sql<number>`count(*)` }).from(marketBriefs).get()?.n} total).`);
+const prev = await latestBriefRow();
+const briefId = await saveBrief(brief, { date: today, hash: `demo-${today}`, model: "sample data (no Claude)", webSources: [], prevBriefId: prev?.id ?? null, factors: await activeFactors() });
+const [briefCount] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(marketBriefs);
+console.log(`Sample brief #${briefId} stored (${briefCount?.n} total).`);
 
 // 3. Sample card scores: market and technical computed by the real code; news and earnings are sample values.
 for (const t of TICKERS) {
-  const s = getStockByTicker(t)!;
-  const ctx = prepareCard(s.id);
+  const s = (await getStockByTicker(t))!;
+  const ctx = await prepareCard(s.id);
   const items = ctx.news.map((n, i) => ({
     id: n.id,
     sentiment: (n.headline.includes("beats") || n.headline.includes("new product") ? "positive" : n.headline.includes("trim") ? "negative" : "neutral") as "positive" | "negative" | "neutral",
@@ -100,6 +100,7 @@ for (const t of TICKERS) {
   });
   const errs = checkCard(card, new Set(ctx.news.map((n) => n.id)));
   if (errs.length) throw new Error(`${t}: ${errs.join("; ")}`);
-  saveCard(ctx, card, "sample data (no Claude)");
+  await saveCard(ctx, card, "sample data (no Claude)");
 }
 console.log(`Scored ${TICKERS.length} sample stocks. Start the app with: npm run dev:demo`);
+await (await getDbHandle()).close();

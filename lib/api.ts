@@ -29,8 +29,16 @@ export function handleError(e: unknown) {
 
 export async function tickerParam(params: Promise<{ ticker: string }>) {
   const { ticker } = await params;
-  const stock = getStockByTicker(decodeURIComponent(ticker));
+  const stock = await getStockByTicker(decodeURIComponent(ticker));
   return { ticker: decodeURIComponent(ticker).toUpperCase(), stock };
+}
+
+/** Postgres error 23505: a UNIQUE constraint rejected the row. Drivers wrap it, so check the cause as well. */
+export function isUniqueViolation(e: unknown): boolean {
+  for (let err = e as { code?: string; cause?: unknown } | undefined, i = 0; err && i < 4; err = err.cause as typeof err, i++) {
+    if (err.code === "23505") return true;
+  }
+  return false;
 }
 
 export function notFound(ticker: string) {

@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // better-sqlite3 is a native module; keep it out of the server bundle.
-  serverExternalPackages: ["better-sqlite3", "node-cron"],
+  // Database drivers load their own files at run time (PGlite ships a WebAssembly build); keep them out of the server bundle.
+  serverExternalPackages: ["pg", "@electric-sql/pglite", "node-cron"],
 };
 
 export default nextConfig;

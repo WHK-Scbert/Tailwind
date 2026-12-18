@@ -58,13 +58,13 @@ export async function runMarketBrief(opts: { confirm?: boolean; force?: boolean;
       console.warn("[brief] market news refresh failed, using stored headlines:", (e as Error).message);
     }
   }
-  const settings = getSettings();
-  const factors = activeFactors();
+  const settings = await getSettings();
+  const factors = await activeFactors();
   const factorNames = factors.map((f) => f.name);
-  let headlines = loadMarketNews(36, 50);
-  if (headlines.length < 30) headlines = loadMarketNews(72, 50);
-  const prev = latestBriefRow();
-  const yesterday = prev ? factorScoresForBrief(prev.id).map((f) => ({ name: f.name, score: f.score })) : [];
+  let headlines = await loadMarketNews(36, 50);
+  if (headlines.length < 30) headlines = await loadMarketNews(72, 50);
+  const prev = await latestBriefRow();
+  const yesterday = prev ? (await factorScoresForBrief(prev.id)).map((f) => ({ name: f.name, score: f.score })) : [];
   const date = nyToday();
   const webSearch = settings.webSearchEnabled;
 
@@ -75,7 +75,7 @@ export async function runMarketBrief(opts: { confirm?: boolean; force?: boolean;
   };
   const hash = hashInput("market_brief", { input, factors: factors.map((f) => [f.name, f.description]), webSearch });
   if (!opts.force && prev && prev.inputHash === hash) return { ok: true, skipped: true, briefId: prev.id };
-  if (!opts.scheduled) assertBudget(Boolean(opts.confirm));
+  if (!opts.scheduled) await assertBudget(Boolean(opts.confirm));
 
   const knownIds = new Set(input.headlines.map((h) => h.id));
   try {
@@ -87,24 +87,25 @@ export async function runMarketBrief(opts: { confirm?: boolean; force?: boolean;
       check: (d, ctx) => checkBrief(d, factorNames, knownIds, ctx),
       tools: webSearch ? [{ type: "web_search_20260318", name: "web_search", max_uses: settings.webSearchMaxUses }] : undefined,
     });
-    const briefId = saveBrief(res.data, { date, hash, model: res.model, webSources: res.webSources, prevBriefId: prev?.id ?? null, factors });
-    setRaw("brief_stale", null);
+    const briefId = await saveBrief(res.data, { date, hash, model: res.model, webSources: res.webSources, prevBriefId: prev?.id ?? null, factors });
+    await setRaw("brief_stale", null);
     return { ok: true, briefId, costUsd: res.costUsd };
   } catch (e) {
     if (e instanceof AiOutputError) {
-      setRaw("brief_stale", { reason: `Latest brief run failed validation: ${e.details.slice(0, 2).join("; ") || e.message}`, at: new Date().toISOString() });
+      await setRaw("brief_stale", { reason: `Latest brief run failed validation: ${e.details.slice(0, 2).join("; ") || e.message}`, at: new Date().toISOString() });
       return { ok: false, briefId: prev?.id ?? null, error: e.message };
     }
     throw e;
   }
 }
 
-export function saveBrief(
+export async function saveBrief(
   data: MarketBrief,
   meta: { date: string; hash: string; model: string; webSources: { url: string; title: string }[]; prevBriefId: number | null; factors: { id: number; name: string }[] },
-): number {
-  const db = getDb();
+): Promise<number> {
+  const db = await getDb();
   const now = new Date().toISOString();
+  const webRows: (typeof newsItems.$inferInsert)[] = [];
   const webTitles = new Map(meta.webSources.map((w) => [w.url, w.title]));
   // Web-search URLs become stored news items so every driver links to a stored source.
   const drivers = data.drivers.map((d) => ({
@@ -116,39 +117,36 @@ export function saveBrief(
       try {
         host = new URL(id).hostname;
       } catch {}
-      db.insert(newsItems)
-        .values({ id: wid, stockId: null, headline: webTitles.get(id) || id, summary: "", source: host, url: id, publishedAt: now })
-        .onConflictDoNothing()
-        .run();
+      webRows.push({ id: wid, stockId: null, headline: webTitles.get(id) || id, summary: "", source: host, url: id, publishedAt: now });
       return wid;
     }),
   }));
-  const prevScores = new Map((meta.prevBriefId ? factorScoresForBrief(meta.prevBriefId) : []).map((f) => [f.name, f.score]));
+  const prevScores = new Map((meta.prevBriefId ? await factorScoresForBrief(meta.prevBriefId) : []).map((f) => [f.name, f.score]));
   const factorIds = new Map(meta.factors.map((f) => [f.name, f.id]));
-  return db.transaction((tx) => {
-    const brief = tx
+  return db.transaction(async (tx) => {
+    if (webRows.length) await tx.insert(newsItems).values(webRows).onConflictDoNothing();
+    const [brief] = await tx
       .insert(marketBriefs)
       .values({ date: meta.date, runAt: now, summary: data.summary, driversJson: JSON.stringify(drivers), model: meta.model, inputHash: meta.hash })
-      .returning({ id: marketBriefs.id })
-      .get();
+      .returning({ id: marketBriefs.id });
+    const scoreRows: (typeof factorScores.$inferInsert)[] = [];
     for (const f of data.factors) {
       const fid = factorIds.get(f.name);
       if (!fid) continue;
       const idx = f.driver_indexes.filter((i) => i >= 0 && i < drivers.length);
       const sourceIds = [...new Set(idx.flatMap((i) => drivers[i].source_ids))];
       const prev = prevScores.get(f.name);
-      tx.insert(factorScores)
-        .values({
-          briefId: brief.id,
-          factorId: fid,
-          score: f.score,
-          rationale: f.rationale,
-          confidence: f.confidence,
-          driverIdsJson: JSON.stringify({ driverIndexes: idx, sourceIds }),
-          changeVsYesterday: prev === undefined ? null : f.score - prev,
-        })
-        .run();
+      scoreRows.push({
+        briefId: brief.id,
+        factorId: fid,
+        score: f.score,
+        rationale: f.rationale,
+        confidence: f.confidence,
+        driverIdsJson: JSON.stringify({ driverIndexes: idx, sourceIds }),
+        changeVsYesterday: prev === undefined ? null : f.score - prev,
+      });
     }
+    if (scoreRows.length) await tx.insert(factorScores).values(scoreRows);
     return brief.id;
   });
 }

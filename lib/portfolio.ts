@@ -30,7 +30,7 @@ export interface AddStockResult {
 export async function addStock(rawTicker: string, opts: { confirm?: boolean } = {}): Promise<AddStockResult> {
   const ticker = normalizeTicker(rawTicker);
   if (!TICKER_RE.test(ticker)) throw new BadRequestError(`"${rawTicker}" is not a valid ticker.`);
-  const existing = getStockByTicker(ticker);
+  const existing = await getStockByTicker(ticker);
   if (existing) {
     return {
       stockId: existing.id,
@@ -38,15 +38,17 @@ export async function addStock(rawTicker: string, opts: { confirm?: boolean } = 
       name: existing.name,
       existed: true,
       ingest: null,
-      exposures: exposuresFor(existing.id).map((e) => ({ factor: e.factor, weight: e.weight, reason: e.reason ?? "" })),
+      exposures: (await exposuresFor(existing.id)).map((e) => ({ factor: e.factor, weight: e.weight, reason: e.reason ?? "" })),
       exposureSource: "existing",
     };
   }
   // Profile first: it confirms the symbol exists before anything is stored.
   const profile = await getProvider().getCompanyProfile(ticker);
-  const db = getDb();
-  const maxOrder = db.select({ m: sql<number>`coalesce(max(${stocks.sortOrder}), 0)` }).from(stocks).get()?.m ?? 0;
-  const row = db
+  const db = await getDb();
+  const [order] = await db.select({ m: sql<number>`coalesce(max(${stocks.sortOrder}), 0)`.mapWith(Number) }).from(stocks);
+  const maxOrder = order?.m ?? 0;
+  // Two requests can add the same ticker at once (a double click); the second one gets the first one's row.
+  const [inserted] = await db
     .insert(stocks)
     .values({
       ticker,
@@ -58,8 +60,10 @@ export async function addStock(rawTicker: string, opts: { confirm?: boolean } = 
       sortOrder: maxOrder + 1,
       profileFetchedAt: new Date().toISOString(),
     })
-    .returning()
-    .get();
+    .onConflictDoNothing({ target: stocks.ticker })
+    .returning();
+  if (!inserted) return addStock(ticker, opts);
+  const row = inserted;
   const ingest = await ingestTicker(row.id, ticker);
   let exposures: ProposedExposure[] = [];
   let exposureSource: AddStockResult["exposureSource"] = "heuristic";
@@ -72,22 +76,22 @@ export async function addStock(rawTicker: string, opts: { confirm?: boolean } = 
     exposureError = (e as Error).message;
     const { heuristicExposures } = await import("./ai/jobs/exposures");
     const { activeFactors } = await import("./queries");
-    exposures = heuristicExposures(row, activeFactors().map((f) => f.name));
+    exposures = heuristicExposures(row, (await activeFactors()).map((f) => f.name));
   }
-  saveExposures(row.id, exposures);
+  await saveExposures(row.id, exposures);
   return { stockId: row.id, ticker, name: row.name, existed: false, ingest, exposures, exposureSource, exposureError };
 }
 
-export function removeStock(ticker: string): boolean {
-  const s = getStockByTicker(ticker);
+export async function removeStock(ticker: string): Promise<boolean> {
+  const s = await getStockByTicker(ticker);
   if (!s) return false;
-  const db = getDb();
-  db.transaction((tx) => {
+  const db = await getDb();
+  await db.transaction(async (tx) => {
     for (const t of [stockExposures, quotes, candles, earnings, earningsCalendar, stockScores, analyses] as const) {
-      tx.delete(t).where(eq(t.stockId, s.id)).run();
+      await tx.delete(t).where(eq(t.stockId, s.id));
     }
-    tx.delete(newsItems).where(eq(newsItems.stockId, s.id)).run();
-    tx.delete(stocks).where(eq(stocks.id, s.id)).run();
+    await tx.delete(newsItems).where(eq(newsItems.stockId, s.id));
+    await tx.delete(stocks).where(eq(stocks.id, s.id));
   });
   return true;
 }

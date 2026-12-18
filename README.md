@@ -1,6 +1,6 @@
 # Market Pulse
 
-A personal stock research dashboard. It keeps a portfolio of tickers, pulls prices, news and earnings into a local SQLite database, and asks Claude to turn the day's news into factor scores, card scores and an on-demand deep analysis.
+A personal stock research dashboard. It keeps a portfolio of tickers, pulls prices, news and earnings into a Postgres database (Neon when deployed, a local folder on your computer), and asks Claude to turn the day's news into factor scores, card scores and an on-demand deep analysis.
 
 For personal research only. Scores are AI-generated readings of public data and may be wrong. Not financial advice.
 
@@ -17,14 +17,14 @@ Built from `stock-analysis-site-design.md` (the "spec"). Section numbers below r
 ```bash
 npm install
 cp .env.example .env.local      # then paste your Claude key after ANTHROPIC_API_KEY=
-npm run db:migrate              # creates data/market-pulse.db and seeds the factor list
+npm run db:migrate              # creates the tables and seeds the factor list
 npm run dev                     # http://localhost:3000
 ```
 
 ### Where the Claude API key goes
 
 - **On your computer:** in the file `.env.local` in this folder, on the line `ANTHROPIC_API_KEY=`. Restart `npm run dev` afterwards.
-- **On Vercel:** Project, Settings, Environment Variables. Add `ANTHROPIC_API_KEY` and `APP_PASSWORD`, then redeploy. Or from this folder: `vercel env add ANTHROPIC_API_KEY production`.
+- **On Vercel:** Project, Settings, Environment Variables. Add `ANTHROPIC_API_KEY`, `APP_PASSWORD` and `DATABASE_URL` (see "Database" below), then redeploy. Or from this folder: `vercel env add ANTHROPIC_API_KEY production`.
 
 The key is read only on the server and never sent to the browser.
 
@@ -34,13 +34,28 @@ The key is read only on the server and never sent to the browser.
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Yes | Claude API key. |
 | `ANTHROPIC_USE_PROFILE` | Optional | Set to `1` to use an `ant auth login` sign-in on your own computer instead of a key. |
-| `DATABASE_URL` | Optional | Defaults to `file:./data/market-pulse.db`. Ignored on Vercel. |
+| `DATABASE_URL` | On Vercel | A Neon connection string (`postgresql://...`) keeps the data in Neon. Anything else, or nothing, uses a local Postgres folder (default `data/market-pulse.pglite`). |
 | `MONTHLY_AI_BUDGET_USD` | Optional | Monthly cap for estimated Claude cost (default 15). Can be changed in Settings. |
 | `APP_PASSWORD` | On Vercel | The browser asks for this password (any user name) before showing anything. |
 | `ALLOW_PUBLIC` | Optional | `1` lets a Vercel deployment run with no password. Anyone with the link can then spend your Claude key. |
 | `MARKET_DATA_PROVIDER` | Optional | Unset: Yahoo Finance. `finnhub`: Finnhub and Twelve Data (needs both keys below). `fixture`: offline sample data. |
 | `FINNHUB_API_KEY`, `TWELVEDATA_API_KEY` | Optional | Only for `MARKET_DATA_PROVIDER=finnhub`. |
 | `ENABLE_SCHEDULER` | Optional | `true` runs the cron jobs inside `npm run dev` / `npm start`. |
+
+## Database
+
+Everything the app stores is in Postgres: the portfolio and factor weights, prices, news and earnings, market briefs, scores, deep analyses, agent teams and their finished runs, settings and the Claude usage log.
+
+- **On your computer** nothing needs setting up. The app runs Postgres inside its own process ([PGlite](https://pglite.dev)) and keeps the files in `data/market-pulse.pglite`.
+- **To keep data on Vercel, or to share one set of data between your computer and Vercel,** use [Neon](https://neon.tech):
+  1. Create a project at neon.tech (the free plan is enough).
+  2. Press **Connect**, keep **Connection pooling** on, and copy the connection string. It starts with `postgresql://` and has `-pooler` in the host name.
+  3. Set it as `DATABASE_URL`: in `.env.local` for your computer, and in Vercel under Project, Settings, Environment Variables. Redeploy.
+  4. Optional check from this folder: `npm run db:migrate` prints `Database ready: Postgres at ...` and the table list.
+
+Tables are created on first use, so there is no migration step. Settings shows which database is in use.
+
+Data from the earlier SQLite version (`data/market-pulse.db`) is not carried over. The file is left where it is.
 
 ## Agent team
 
@@ -49,7 +64,7 @@ Open **Agent team** in the header.
 - A ready-made team, "Market research desk", can be run straight away: a news scout, a jobs and macro analyst, a fundamentals analyst and a risk analyst, led by a Chief Investment Officer.
 - To build your own, press **New team** or **Duplicate**. Choose how many agents to deploy (1 to 8) and describe what each one goes and gets, for example "Go get the news" and "Go get job data". Each agent can have its own Claude model and can be allowed to search the web.
 - Type a goal and press **Deploy**. The lead agent gives each agent an assignment, the agents work at the same time, and the lead reads every report. Where data is missing it sends that agent back with a new instruction, up to the number of follow-up rounds you set. Then it writes one briefing.
-- Teams and past runs are saved in your browser, not on the server.
+- Teams and finished runs are saved in the database, so they are there in any browser. A team you built in a browser before this change is uploaded the first time that browser opens the page.
 
 How it is built: `lib/team/engine.ts` calls the Claude Messages API with Claude's own web search and web fetch tools. The browser drives the run one step at a time (`/api/team/plan`, `/agent`, `/review`, `/report`), so no request runs longer than one agent's turn. If Claude declines a request, the API's fallback model is tried automatically.
 
@@ -65,7 +80,7 @@ Then add `ANTHROPIC_API_KEY` and `APP_PASSWORD` as above and redeploy. Until `AP
 
 Limits on Vercel:
 
-- The SQLite database lives in temporary storage. The portfolio, scores, settings and the usage log are wiped whenever Vercel starts a fresh instance, so the budget cap is not reliable there. Set a spend limit in the Claude Console as well. Agent teams and their runs are not affected, because they are stored in the browser.
+- Without `DATABASE_URL` set to a Neon connection string, the database lives in memory. The portfolio, scores, settings and the usage log are then wiped whenever Vercel starts a fresh instance, the budget cap is not reliable, and agent teams and runs stay in the browser. Settings says which database is in use.
 - The scheduler does not run. Use the refresh buttons.
 - A single agent turn must finish within 5 minutes.
 
@@ -90,12 +105,12 @@ Cron times can be changed in Settings.
 |---|---|
 | `npm run dev` | Development server. |
 | `npm run build` / `npm start` | Production build and server. |
-| `npm test` | Unit tests: indicators, technical rule table, composite score, validators, cost estimate, rate limiter. |
+| `npm test` | Unit tests: indicators, technical rule table, composite score, validators, cost estimate, rate limiter, and the database queries on an in-memory Postgres. |
 | `npm run typecheck` | TypeScript check. |
 | `npm run db:migrate` / `npm run db:seed` | Create tables / re-seed default factors and settings. |
 | `npm run fetch:ticker -- MSFT` | Adds one ticker and fetches quote, candles, news and earnings, then prints counts. |
 | `npm run jobs` | Runs the scheduler on its own. |
-| `npm run db:demo` | Builds `data/demo.db` with sample data (no keys, no network). |
+| `npm run db:demo` | Builds `data/demo.pglite` with sample data (no keys, no network). |
 | `npm run dev:demo` | Starts the app on the sample database. |
 
 ### Try it without any keys
@@ -105,13 +120,13 @@ npm install
 npm run dev:demo
 ```
 
-This creates `data/demo.db` with six sample stocks (NVDA, JPM, XOM, AAPL, MSFT, UNH), made-up prices and headlines, a sample market brief and sample scores, all labelled "sample". Nothing is written by Claude, and the real database is not touched. Adding a ticker in demo mode works with made-up data; scoring falls back to code-only scores because Claude is not configured.
+This creates `data/demo.pglite` with six sample stocks (NVDA, JPM, XOM, AAPL, MSFT, UNH), made-up prices and headlines, a sample market brief and sample scores, all labelled "sample". Nothing is written by Claude, and the real database is not touched. Adding a ticker in demo mode works with made-up data; scoring falls back to code-only scores because Claude is not configured.
 
 ## How it maps to the spec
 
 - **Pages (3):** landing page with market brief, factor chips and portfolio grid; stock detail page with Analysis, Chart, Technicals, Fundamentals, Earnings, News and Ask Claude tabs; add-stock modal with editable exposures; Settings with factors, weights, budget, schedules and the usage panel.
 - **Scoring (4):** factor scores from the brief; exposures per stock; composite outlook with the spec's weights and rounding (half away from zero); confidence rules; technical score from the rule table in `lib/scoring/technical.ts`.
-- **Market data (5):** `MarketDataProvider` with Yahoo Finance (default, no key) or Finnhub and Twelve Data behind a composite provider, a token bucket per provider, backoff on HTTP 429, and everything cached in SQLite. The landing page reads only from the database.
+- **Market data (5):** `MarketDataProvider` with Yahoo Finance (default, no key) or Finnhub and Twelve Data behind a composite provider, a token bucket per provider, backoff on HTTP 429, and everything cached in the database. The landing page reads only from the database.
 - **Claude (6):** four jobs in `lib/ai/jobs/`, prompts in `lib/ai/prompts/`, schemas in `lib/ai/schemas.ts`, models and prices in `lib/ai/models.ts`. Every call is logged to `ai_usage` with an estimated cost.
   - Inputs are hashed, so unchanged work is skipped.
   - The system prompt is cached.
@@ -146,7 +161,12 @@ Tested on 18 Dec 2026:
 - In a browser on the demo database: landing page, every stock tab, Settings, adding a ticker, and a full agent-team run on sample output (plan, four agents in parallel, one agent sent back, second review, briefing).
 - Without a Claude key, every Claude feature shows a clear "not configured" message.
 
+- The Postgres version (18 Dec 2026): the sample-data build, adding, scoring, reordering and removing a stock, every stock tab, Settings, and a sample agent-team run saved and reopened in a second browser. This ran through the `pg` driver over a real Postgres connection to a local PGlite server, and again on the local-folder and in-memory databases.
+
 **Not tested:**
+
+- A real Neon database. The driver and the SQL are the ones tested above, but TLS, Neon's connection pooler and waking a suspended database have not been exercised. `npm run db:migrate` with the Neon `DATABASE_URL` is the first check.
+- The in-memory fallback on Vercel itself (it was only simulated locally).
 
 - No call was made to Claude, because there was no key. That covers scoring jobs, the chat, and agent teams (streaming, web search, the lead agent's review, refusal fallback, cost figures). The first real run is the test.
 - Yahoo Finance from Vercel's servers. Yahoo is unofficial and may rate-limit or block hosted traffic.
@@ -164,8 +184,8 @@ Tested on 18 Dec 2026:
 ```
 app/                pages and API routes (Next.js App Router)
 components/         UI components
-lib/db/             Drizzle schema, migrations, seed
-lib/data/           market data providers, rate limiter, SQLite cache
+lib/db/             Drizzle schema, table creation, seed, Postgres client (Neon or PGlite)
+lib/data/           market data providers, rate limiter, database cache
 lib/scoring/        technical, exposure and composite scoring
 lib/indicators.ts   SMA, EMA, RSI, MACD, Bollinger bands, support/resistance
 lib/ai/             Claude client, prompts, schemas, jobs, budget

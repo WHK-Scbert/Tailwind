@@ -31,26 +31,27 @@ async function safe(job: string, fn: () => Promise<unknown>) {
 }
 
 /** Over budget, scheduled Claude jobs drop to once a day. */
-function ranToday(kind: "brief" | "cards") {
+async function ranToday(kind: "brief" | "cards") {
   // Look back 30 hours, then compare calendar days in New York (handles daylight saving).
   const since = new Date(Date.now() - 30 * 3600_000).toISOString();
   const table = kind === "brief" ? marketBriefs : stockScores;
-  const r = getDb().select({ t: table.runAt }).from(table).where(gte(table.runAt, since)).orderBy(desc(table.runAt)).limit(1).get();
+  const [r] = await (await getDb()).select({ t: table.runAt }).from(table).where(gte(table.runAt, since)).orderBy(desc(table.runAt)).limit(1);
   return Boolean(r && nyToday(new Date(r.t)) === nyToday());
 }
 
 export async function briefAndScore(label: string) {
   if (!aiConfigured()) return "Claude not configured; skipped";
-  if (overBudget() && ranToday("brief")) return "over budget and already ran today; skipped";
+  if ((await overBudget()) && (await ranToday("brief"))) return "over budget and already ran today; skipped";
   const brief = await runMarketBrief({ scheduled: true });
-  if (overBudget() && ranToday("cards") && brief.skipped) return `brief ${JSON.stringify(brief)}; cards skipped (over budget)`;
+  if (brief.skipped && (await overBudget()) && (await ranToday("cards"))) return `brief ${JSON.stringify(brief)}; cards skipped (over budget)`;
   const cards = await scoreAllStocks({ scheduled: true });
   return `${label}: brief ${brief.skipped ? "unchanged" : brief.ok ? "ok" : "stale"}, cards ok ${cards.filter((c) => c.ok).length}/${cards.length}`;
 }
 
-export function startScheduler() {
+export async function startScheduler() {
   if (g.__marketPulseCron) return g.__marketPulseCron;
-  const s = getSettings().schedule;
+  const s = (await getSettings()).schedule;
+  if (g.__marketPulseCron) return g.__marketPulseCron; // started by another caller while the settings loaded
   const opts = { timezone: MARKET_TZ };
   const tasks: ScheduledTask[] = [];
   const add = (name: string, expr: string, fn: () => Promise<unknown>) => {
@@ -63,17 +64,18 @@ export function startScheduler() {
 
   add("quotes", s.quotes, async () => {
     if (!isMarketOpen()) return;
-    for (const st of listStocks()) await refreshQuote(st.id, st.ticker);
-    return `refreshed ${listStocks().length} quotes`;
+    const list = await listStocks();
+    for (const st of list) await refreshQuote(st.id, st.ticker);
+    return `refreshed ${list.length} quotes`;
   });
   add("news", s.news, async () => {
     if (!isMarketOpen()) return;
     await refreshMarketNews();
     let rescored = 0;
-    for (const st of listStocks()) {
+    for (const st of await listStocks()) {
       const added = await refreshCompanyNews(st.id, st.ticker);
       // New company news triggers a card re-score (spec 6.1), unless over budget.
-      if (added > 0 && aiConfigured() && !overBudget()) {
+      if (added > 0 && aiConfigured() && !(await overBudget())) {
         await scoreStock(st.id, { scheduled: true });
         rescored++;
       }
@@ -82,12 +84,12 @@ export function startScheduler() {
   });
   add("candles", s.candles, async () => {
     if (!isWeekday()) return;
-    for (const st of listStocks()) await refreshCandles(st.id, st.ticker);
-    pruneOldQuotes();
+    for (const st of await listStocks()) await refreshCandles(st.id, st.ticker);
+    await pruneOldQuotes();
     return "candles refreshed";
   });
   add("earnings", s.earnings, async () => {
-    for (const st of listStocks()) {
+    for (const st of await listStocks()) {
       await refreshEarnings(st.id, st.ticker);
       await refreshProfileIfOld(st.id, st.ticker, st.profileFetchedAt);
     }
@@ -96,7 +98,7 @@ export function startScheduler() {
   add("brief-morning", s.briefMorning, () => briefAndScore("morning"));
   add("brief-midday", s.briefMidday, () => briefAndScore("midday"));
   add("nightly-batch", s.nightlyBatch, async () => {
-    if (!getSettings().useBatchForNightly) return "batch disabled in settings";
+    if (!(await getSettings()).useBatchForNightly) return "batch disabled in settings";
     return submitNightlyBatch();
   });
   add("collect-batch", "*/30 * * * *", async () => {

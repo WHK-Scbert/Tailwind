@@ -1,4 +1,4 @@
-// Read-only queries used by pages, routes and jobs. Everything reads from SQLite;
+// Read-only queries used by pages, routes and jobs. Everything reads from the database;
 // nothing here calls a provider or Claude (acceptance check: landing renders with no outbound calls).
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
@@ -9,12 +9,12 @@ export type FactorRow = typeof factors.$inferSelect;
 export type StockRow = typeof stocks.$inferSelect;
 export type ScoreRow = typeof stockScores.$inferSelect;
 
-export function activeFactors(): FactorRow[] {
-  return getDb().select().from(factors).where(eq(factors.active, true)).orderBy(asc(factors.id)).all();
+export async function activeFactors(): Promise<FactorRow[]> {
+  return (await getDb()).select().from(factors).where(eq(factors.active, true)).orderBy(asc(factors.id));
 }
 
-export function allFactors(): FactorRow[] {
-  return getDb().select().from(factors).orderBy(asc(factors.id)).all();
+export async function allFactors(): Promise<FactorRow[]> {
+  return (await getDb()).select().from(factors).orderBy(asc(factors.id));
 }
 
 export interface BriefDriver {
@@ -47,12 +47,13 @@ export interface BriefView {
   stale: { reason: string; at: string } | null;
 }
 
-export function latestBriefRow() {
-  return getDb().select().from(marketBriefs).orderBy(desc(marketBriefs.runAt)).limit(1).get() ?? null;
+export async function latestBriefRow() {
+  const [row] = await (await getDb()).select().from(marketBriefs).orderBy(desc(marketBriefs.runAt), desc(marketBriefs.id)).limit(1);
+  return row ?? null;
 }
 
-export function factorScoresForBrief(briefId: number): FactorScoreView[] {
-  return getDb()
+export async function factorScoresForBrief(briefId: number): Promise<FactorScoreView[]> {
+  const rows = await (await getDb())
     .select({
       factorId: factorScores.factorId,
       name: factors.name,
@@ -65,83 +66,83 @@ export function factorScoresForBrief(briefId: number): FactorScoreView[] {
     .from(factorScores)
     .innerJoin(factors, eq(factors.id, factorScores.factorId))
     .where(eq(factorScores.briefId, briefId))
-    .orderBy(asc(factors.id))
-    .all()
-    .map((r) => {
-      let d: { driverIndexes?: number[]; sourceIds?: string[] } = {};
-      try {
-        d = JSON.parse(r.driverIdsJson);
-      } catch {}
-      return { ...r, driverIndexes: d.driverIndexes ?? [], sourceIds: d.sourceIds ?? [] };
-    });
+    .orderBy(asc(factors.id));
+  return rows.map((r) => {
+    let d: { driverIndexes?: number[]; sourceIds?: string[] } = {};
+    try {
+      d = JSON.parse(r.driverIdsJson);
+    } catch {}
+    return { ...r, driverIndexes: d.driverIndexes ?? [], sourceIds: d.sourceIds ?? [] };
+  });
 }
 
-export function newsByIds(ids: string[]) {
+export async function newsByIds(ids: string[]) {
   if (!ids.length) return [];
-  return getDb().select().from(newsItems).where(inArray(newsItems.id, ids)).all();
+  return (await getDb()).select().from(newsItems).where(inArray(newsItems.id, ids));
 }
 
-export function latestBrief(): BriefView | null {
-  const b = latestBriefRow();
+export async function latestBrief(): Promise<BriefView | null> {
+  const b = await latestBriefRow();
   if (!b) return null;
   const drivers = JSON.parse(b.driversJson) as BriefDriver[];
-  const fs = factorScoresForBrief(b.id);
+  const fs = await factorScoresForBrief(b.id);
   const ids = [...new Set([...drivers.flatMap((d) => d.source_ids), ...fs.flatMap((f) => f.sourceIds)])];
   const sources: BriefView["sources"] = {};
-  for (const n of newsByIds(ids)) sources[n.id] = { id: n.id, headline: n.headline, source: n.source, url: n.url, publishedAt: n.publishedAt };
-  return { id: b.id, date: b.date, runAt: b.runAt, summary: b.summary, model: b.model, drivers, factors: fs, sources, stale: getRaw("brief_stale") };
+  for (const n of await newsByIds(ids)) sources[n.id] = { id: n.id, headline: n.headline, source: n.source, url: n.url, publishedAt: n.publishedAt };
+  return { id: b.id, date: b.date, runAt: b.runAt, summary: b.summary, model: b.model, drivers, factors: fs, sources, stale: await getRaw("brief_stale") };
 }
 
 /** Today's factor scores as a name -> score map (latest brief). */
-export function currentFactorScoreMap(): { briefId: number | null; map: Record<string, number> } {
-  const b = latestBriefRow();
+export async function currentFactorScoreMap(): Promise<{ briefId: number | null; map: Record<string, number> }> {
+  const b = await latestBriefRow();
   if (!b) return { briefId: null, map: {} };
   const map: Record<string, number> = {};
-  for (const f of factorScoresForBrief(b.id)) map[f.name] = f.score;
+  for (const f of await factorScoresForBrief(b.id)) map[f.name] = f.score;
   return { briefId: b.id, map };
 }
 
-export function exposuresFor(stockId: number) {
-  return getDb()
+export async function exposuresFor(stockId: number) {
+  return (await getDb())
     .select({ factorId: stockExposures.factorId, factor: factors.name, weight: stockExposures.weight, reason: stockExposures.reason })
     .from(stockExposures)
     .innerJoin(factors, eq(factors.id, stockExposures.factorId))
     .where(eq(stockExposures.stockId, stockId))
-    .orderBy(desc(stockExposures.weight))
-    .all();
+    .orderBy(desc(stockExposures.weight), asc(factors.id));
 }
 
-export function saveExposures(stockId: number, list: { factor: string; weight: number; reason?: string | null }[]) {
-  const db = getDb();
-  const byName = new Map(allFactors().map((f) => [f.name.toLowerCase(), f.id]));
-  db.transaction((tx) => {
-    tx.delete(stockExposures).where(eq(stockExposures.stockId, stockId)).run();
-    for (const e of list) {
-      const id = byName.get(e.factor.toLowerCase());
-      if (!id || !(e.weight > 0)) continue;
-      tx.insert(stockExposures)
-        .values({ stockId, factorId: id, weight: Math.min(1, Math.max(0, e.weight)), reason: e.reason ?? null })
-        .run();
-    }
+export async function saveExposures(stockId: number, list: { factor: string; weight: number; reason?: string | null }[]) {
+  const db = await getDb();
+  const byName = new Map((await allFactors()).map((f) => [f.name.toLowerCase(), f.id]));
+  // One row per factor: a factor listed twice keeps its last entry.
+  const rows = new Map<number, typeof stockExposures.$inferInsert>();
+  for (const e of list) {
+    const id = byName.get(e.factor.toLowerCase());
+    if (!id || !(e.weight > 0)) continue;
+    rows.set(id, { stockId, factorId: id, weight: Math.min(1, Math.max(0, e.weight)), reason: e.reason ?? null });
+  }
+  await db.transaction(async (tx) => {
+    await tx.delete(stockExposures).where(eq(stockExposures.stockId, stockId));
+    if (rows.size) await tx.insert(stockExposures).values([...rows.values()]);
   });
 }
 
-export function latestScore(stockId: number): ScoreRow | null {
-  return getDb().select().from(stockScores).where(eq(stockScores.stockId, stockId)).orderBy(desc(stockScores.runAt), desc(stockScores.id)).limit(1).get() ?? null;
+export async function latestScore(stockId: number): Promise<ScoreRow | null> {
+  const [row] = await (await getDb()).select().from(stockScores).where(eq(stockScores.stockId, stockId)).orderBy(desc(stockScores.runAt), desc(stockScores.id)).limit(1);
+  return row ?? null;
 }
 
-export function scoreHistory(stockId: number, days = 90) {
+export async function scoreHistory(stockId: number, days = 90) {
   const since = new Date(Date.now() - days * 86400_000).toISOString();
-  return getDb()
+  return (await getDb())
     .select({ runAt: stockScores.runAt, outlook: stockScores.outlook })
     .from(stockScores)
     .where(and(eq(stockScores.stockId, stockId), gte(stockScores.runAt, since)))
-    .orderBy(asc(stockScores.runAt))
-    .all();
+    .orderBy(asc(stockScores.runAt), asc(stockScores.id));
 }
 
-export function latestAnalysis(stockId: number) {
-  return getDb().select().from(analyses).where(eq(analyses.stockId, stockId)).orderBy(desc(analyses.runAt)).limit(1).get() ?? null;
+export async function latestAnalysis(stockId: number) {
+  const [row] = await (await getDb()).select().from(analyses).where(eq(analyses.stockId, stockId)).orderBy(desc(analyses.runAt), desc(analyses.id)).limit(1);
+  return row ?? null;
 }
 
 export interface PortfolioItem {
@@ -161,36 +162,37 @@ export function isScoreStale(s: ScoreRow | null) {
   return Date.now() - new Date(s.runAt).getTime() > SCORE_FRESH_HOURS * 3600_000;
 }
 
-export function listStocks(): StockRow[] {
-  return getDb().select().from(stocks).orderBy(asc(stocks.sortOrder), asc(stocks.id)).all();
+export async function listStocks(): Promise<StockRow[]> {
+  return (await getDb()).select().from(stocks).orderBy(asc(stocks.sortOrder), asc(stocks.id));
 }
 
-export function portfolio(): PortfolioItem[] {
-  const db = getDb();
-  const list = listStocks();
+export async function portfolio(): Promise<PortfolioItem[]> {
+  const db = await getDb();
+  const list = await listStocks();
   const since = new Date(Date.now() - 45 * 86400_000).toISOString().slice(0, 10);
-  return list.map((stock) => {
-    const q = db.select().from(quotes).where(eq(quotes.stockId, stock.id)).orderBy(desc(quotes.fetchedAt)).limit(1).get();
-    const c = db
-      .select({ close: candles.close })
-      .from(candles)
-      .where(and(eq(candles.stockId, stock.id), gte(candles.date, since)))
-      .orderBy(asc(candles.date))
-      .all()
-      .slice(-30)
-      .map((r) => r.close);
-    const score = latestScore(stock.id);
-    return {
-      stock,
-      quote: q ? { price: q.price, changePct: q.changePct, fetchedAt: q.fetchedAt } : null,
-      spark: c,
-      score,
-      isStale: isScoreStale(score),
-    };
-  });
+  return Promise.all(
+    list.map(async (stock) => {
+      const [[q], closes, score] = await Promise.all([
+        db.select().from(quotes).where(eq(quotes.stockId, stock.id)).orderBy(desc(quotes.fetchedAt), desc(quotes.id)).limit(1),
+        db
+          .select({ close: candles.close })
+          .from(candles)
+          .where(and(eq(candles.stockId, stock.id), gte(candles.date, since)))
+          .orderBy(asc(candles.date)),
+        latestScore(stock.id),
+      ]);
+      return {
+        stock,
+        quote: q ? { price: q.price, changePct: q.changePct, fetchedAt: q.fetchedAt } : null,
+        spark: closes.slice(-30).map((r) => r.close),
+        score,
+        isStale: isScoreStale(score),
+      };
+    }),
+  );
 }
 
-export function lastDataUpdate(): string | null {
-  const r = getDb().select({ t: sql<string>`max(${quotes.fetchedAt})` }).from(quotes).get();
+export async function lastDataUpdate(): Promise<string | null> {
+  const [r] = await (await getDb()).select({ t: sql<string | null>`max(${quotes.fetchedAt})` }).from(quotes);
   return r?.t ?? null;
 }

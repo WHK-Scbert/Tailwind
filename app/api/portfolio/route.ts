@@ -8,7 +8,7 @@ export const maxDuration = 120;
 
 export async function GET() {
   try {
-    return NextResponse.json({ items: portfolio() });
+    return NextResponse.json({ items: await portfolio() });
   } catch (e) {
     return handleError(e);
   }
@@ -28,13 +28,18 @@ export async function POST(req: Request) {
 /** Manual sort order: { order: ["NVDA", "JPM", ...] } */
 export async function PATCH(req: Request) {
   const body = await readJson<{ order: string[] }>(req);
-  if (!Array.isArray(body.order)) return apiError("bad_request", "Send { order: [tickers] }.", 400);
+  const order = body.order;
+  if (!Array.isArray(order)) return apiError("bad_request", "Send { order: [tickers] }.", 400);
   try {
     const { getDb } = await import("@/lib/db");
     const { stocks } = await import("@/lib/db/schema");
     const { eq } = await import("drizzle-orm");
-    const db = getDb();
-    body.order.forEach((t, i) => db.update(stocks).set({ sortOrder: i + 1 }).where(eq(stocks.ticker, String(t).toUpperCase())).run());
+    const db = await getDb();
+    await db.transaction(async (tx) => {
+      for (const [i, t] of order.entries()) {
+        await tx.update(stocks).set({ sortOrder: i + 1 }).where(eq(stocks.ticker, String(t).toUpperCase()));
+      }
+    });
     return NextResponse.json({ ok: true });
   } catch (e) {
     return handleError(e);

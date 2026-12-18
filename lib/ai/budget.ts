@@ -21,24 +21,26 @@ function monthStartIso() {
   return `${today.slice(0, 7)}-01`;
 }
 
-export function monthToDateUsd(): number {
-  const row = getDb()
-    .select({ total: sql<number>`coalesce(sum(${aiUsage.estCostUsd}), 0)` })
+// Postgres returns count() and integer sums as strings (they are 64-bit), so every aggregate is mapped to a number.
+const num = (q: ReturnType<typeof sql>) => q.mapWith(Number);
+
+export async function monthToDateUsd(): Promise<number> {
+  const [row] = await (await getDb())
+    .select({ total: num(sql`coalesce(sum(${aiUsage.estCostUsd}), 0)`) })
     .from(aiUsage)
-    .where(sql`${aiUsage.runAt} >= ${monthStartIso()}`)
-    .get();
+    .where(sql`${aiUsage.runAt} >= ${monthStartIso()}`);
   return row?.total ?? 0;
 }
 
-export function overBudget(): boolean {
-  return monthToDateUsd() >= getSettings().monthlyBudgetUsd;
+export async function overBudget(): Promise<boolean> {
+  return (await monthToDateUsd()) >= (await getSettings()).monthlyBudgetUsd;
 }
 
 /** On-demand jobs: throw unless the user confirmed, when the cap is passed. */
-export function assertBudget(confirm: boolean) {
+export async function assertBudget(confirm: boolean) {
   if (confirm) return;
-  const mtd = monthToDateUsd();
-  const cap = getSettings().monthlyBudgetUsd;
+  const mtd = await monthToDateUsd();
+  const cap = (await getSettings()).monthlyBudgetUsd;
   if (mtd >= cap) throw new BudgetConfirmRequiredError(mtd, cap);
 }
 
@@ -50,36 +52,35 @@ export interface UsageSummary {
   byJob: { job: string; model: string; runs: number; costUsd: number; inputTokens: number; outputTokens: number; cacheReadTokens: number }[];
 }
 
-export function usageSummary(days = 31): UsageSummary {
-  const db = getDb();
+export async function usageSummary(days = 31): Promise<UsageSummary> {
+  const db = await getDb();
   const since = new Date(Date.now() - days * 86400_000).toISOString();
-  const byDay = db
+  const byDay = await db
     .select({
       day: sql<string>`substr(${aiUsage.runAt}, 1, 10)`,
-      costUsd: sql<number>`sum(${aiUsage.estCostUsd})`,
-      inputTokens: sql<number>`sum(${aiUsage.inputTokens})`,
-      outputTokens: sql<number>`sum(${aiUsage.outputTokens})`,
-      cacheReadTokens: sql<number>`sum(${aiUsage.cacheReadTokens})`,
+      costUsd: num(sql`sum(${aiUsage.estCostUsd})`),
+      inputTokens: num(sql`sum(${aiUsage.inputTokens})`),
+      outputTokens: num(sql`sum(${aiUsage.outputTokens})`),
+      cacheReadTokens: num(sql`sum(${aiUsage.cacheReadTokens})`),
     })
     .from(aiUsage)
     .where(sql`${aiUsage.runAt} >= ${since}`)
     .groupBy(sql`substr(${aiUsage.runAt}, 1, 10)`)
-    .orderBy(sql`1 desc`)
-    .all();
-  const byJob = db
+    .orderBy(sql`1 desc`);
+  const byJob = await db
     .select({
       job: aiUsage.job,
       model: aiUsage.model,
-      runs: sql<number>`count(*)`,
-      costUsd: sql<number>`sum(${aiUsage.estCostUsd})`,
-      inputTokens: sql<number>`sum(${aiUsage.inputTokens})`,
-      outputTokens: sql<number>`sum(${aiUsage.outputTokens})`,
-      cacheReadTokens: sql<number>`sum(${aiUsage.cacheReadTokens})`,
+      runs: num(sql`count(*)`),
+      costUsd: num(sql`sum(${aiUsage.estCostUsd})`),
+      inputTokens: num(sql`sum(${aiUsage.inputTokens})`),
+      outputTokens: num(sql`sum(${aiUsage.outputTokens})`),
+      cacheReadTokens: num(sql`sum(${aiUsage.cacheReadTokens})`),
     })
     .from(aiUsage)
     .where(sql`${aiUsage.runAt} >= ${monthStartIso()}`)
     .groupBy(aiUsage.job, aiUsage.model)
-    .all();
-  const rowCount = db.select({ n: sql<number>`count(*)` }).from(aiUsage).where(sql`${aiUsage.runAt} >= ${monthStartIso()}`).get()?.n ?? 0;
-  return { monthToDateUsd: monthToDateUsd(), capUsd: getSettings().monthlyBudgetUsd, rowCount, byDay, byJob };
+    .orderBy(aiUsage.job, aiUsage.model);
+  const [counted] = await db.select({ n: num(sql`count(*)`) }).from(aiUsage).where(sql`${aiUsage.runAt} >= ${monthStartIso()}`);
+  return { monthToDateUsd: await monthToDateUsd(), capUsd: (await getSettings()).monthlyBudgetUsd, rowCount: counted?.n ?? 0, byDay, byJob };
 }

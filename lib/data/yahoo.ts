@@ -1,7 +1,7 @@
 // Yahoo Finance implementation (via yahoo-finance2). Needs no API key, so it is the default
 // provider: the app then runs with only a Claude key. Yahoo's endpoints are unofficial and
 // can change or rate limit without notice; every call is wrapped so failures surface as
-// ProviderError and the rest of the app keeps showing what is already stored in SQLite.
+// ProviderError and the rest of the app keeps showing what is already stored in the database.
 import YahooFinance from "yahoo-finance2";
 import type { Candle, CompanyProfile, EarningsDate, EarningsQuarter, Fundamentals, NewsItem, Quote, SymbolMatch } from "../types";
 import { ProviderError, RateLimitedError, ymd, type MarketDataProvider } from "./provider";

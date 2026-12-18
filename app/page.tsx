@@ -1,4 +1,4 @@
-// Landing page (spec 3.1). Renders only from SQLite: no provider or Claude calls.
+// Landing page (spec 3.1). Renders only from the database: no provider or Claude calls.
 import { BriefPanel } from "@/components/BriefPanel";
 import { PortfolioGrid } from "@/components/PortfolioGrid";
 import { RefreshButton } from "@/components/RefreshButton";
@@ -10,10 +10,8 @@ import { lastDataUpdate, latestBrief, portfolio } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
-export default function Home() {
-  const brief = latestBrief();
-  const items = portfolio();
-  const updated = lastDataUpdate();
+export default async function Home() {
+  const [brief, items, updated] = await Promise.all([latestBrief(), portfolio(), lastDataUpdate()]);
   const now = Date.now();
   const configured = aiConfigured();
   return (

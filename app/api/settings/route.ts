@@ -6,6 +6,7 @@ import { getSettings, setSetting } from "@/lib/settings";
 import { allFactors } from "@/lib/queries";
 import { aiConfigured } from "@/lib/ai/client";
 import { dataMode } from "@/lib/data/composite";
+import { persistentDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -22,11 +23,15 @@ const Body = z
   .partial();
 
 export async function GET() {
-  return NextResponse.json({
-    settings: getSettings(),
-    factors: allFactors(),
-    status: { claudeConfigured: aiConfigured(), dataMode: dataMode(), schedulerEnabled: process.env.ENABLE_SCHEDULER === "true" },
-  });
+  try {
+    return NextResponse.json({
+      settings: await getSettings(),
+      factors: await allFactors(),
+      status: { claudeConfigured: aiConfigured(), dataMode: dataMode(), schedulerEnabled: process.env.ENABLE_SCHEDULER === "true", persistentDb: persistentDb() },
+    });
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 export async function PUT(req: Request) {
@@ -34,9 +39,9 @@ export async function PUT(req: Request) {
   if (!parsed.success) return apiError("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "), 400);
   try {
     for (const [k, v] of Object.entries(parsed.data)) {
-      if (v !== undefined) setSetting(k as keyof typeof parsed.data, v as never);
+      if (v !== undefined) await setSetting(k as keyof typeof parsed.data, v as never);
     }
-    return NextResponse.json({ settings: getSettings(), note: "Schedule changes apply after the server or `npm run jobs` restarts." });
+    return NextResponse.json({ settings: await getSettings(), note: "Schedule changes apply after the server or `npm run jobs` restarts." });
   } catch (e) {
     return handleError(e);
   }

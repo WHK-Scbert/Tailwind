@@ -1,6 +1,6 @@
-// Fetch-and-store layer (spec 5.3). Everything fetched is written to SQLite and
-// pages read only from SQLite. Each refresh function is safe to call repeatedly.
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+// Fetch-and-store layer (spec 5.3). Everything fetched is written to the database and
+// pages read only from the database. Each refresh function is safe to call repeatedly.
+import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { candles, earnings, earningsCalendar, newsItems, quotes, stocks } from "../db/schema";
 import type { NewsItem } from "../types";
@@ -8,54 +8,63 @@ import { getProvider } from "./composite";
 
 const DAY = 86400_000;
 
-export function getStockByTicker(ticker: string) {
-  return getDb().select().from(stocks).where(eq(stocks.ticker, ticker.toUpperCase())).get() ?? null;
+export async function getStockByTicker(ticker: string) {
+  const [row] = await (await getDb()).select().from(stocks).where(eq(stocks.ticker, ticker.toUpperCase()));
+  return row ?? null;
 }
+
+/** Rows per INSERT. Each round trip to a hosted database costs time, so writes go in batches. */
+const CHUNK = 500;
 
 export async function refreshProfile(ticker: string) {
   const p = await getProvider().getCompanyProfile(ticker);
-  const db = getDb();
-  const existing = getStockByTicker(ticker);
+  const db = await getDb();
+  const existing = await getStockByTicker(ticker);
   const now = new Date().toISOString();
   if (existing) {
-    db.update(stocks)
+    await db
+      .update(stocks)
       .set({ name: p.name, exchange: p.exchange ?? null, sector: p.sector ?? null, industry: p.industry ?? null, profileFetchedAt: now })
-      .where(eq(stocks.id, existing.id))
-      .run();
+      .where(eq(stocks.id, existing.id));
   }
   return p;
 }
 
 export async function refreshQuote(stockId: number, ticker: string) {
   const q = await getProvider().getQuote(ticker);
-  getDb().insert(quotes).values({ stockId, price: q.price, changePct: q.changePct, fetchedAt: q.fetchedAt }).run();
+  await (await getDb()).insert(quotes).values({ stockId, price: q.price, changePct: q.changePct, fetchedAt: q.fetchedAt });
   return q;
 }
 
 /** Fetches daily candles. Full 5 years on first load, then only the gap since the last stored day. */
 export async function refreshCandles(stockId: number, ticker: string) {
-  const db = getDb();
-  const lastRow = db.select({ date: candles.date }).from(candles).where(eq(candles.stockId, stockId)).orderBy(desc(candles.date)).limit(1).get();
+  const db = await getDb();
+  const [lastRow] = await db.select({ date: candles.date }).from(candles).where(eq(candles.stockId, stockId)).orderBy(desc(candles.date)).limit(1);
   const to = new Date();
   const from = lastRow ? new Date(new Date(lastRow.date).getTime() - 3 * DAY) : new Date(to.getTime() - (5 * 365 + 10) * DAY);
   const rows = await getProvider().getDailyCandles(ticker, from, to);
-  const insert = db.insert(candles);
-  for (const c of rows) {
-    insert
-      .values({ stockId, ...c })
-      .onConflictDoUpdate({ target: [candles.stockId, candles.date], set: { open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume } })
-      .run();
+  // A provider can return the same day twice; one statement must not touch a row twice.
+  const byDate = new Map(rows.map((c) => [c.date, { stockId, ...c }]));
+  const values = [...byDate.values()];
+  for (let i = 0; i < values.length; i += CHUNK) {
+    await db
+      .insert(candles)
+      .values(values.slice(i, i + CHUNK))
+      .onConflictDoUpdate({
+        target: [candles.stockId, candles.date],
+        set: { open: sql`excluded.open`, high: sql`excluded.high`, low: sql`excluded.low`, close: sql`excluded.close`, volume: sql`excluded.volume` },
+      });
   }
   return rows.length;
 }
 
-function upsertNews(items: NewsItem[], stockId: number | null) {
-  const db = getDb();
-  let added = 0;
-  for (const n of items) {
-    const r = db
-      .insert(newsItems)
-      .values({
+async function upsertNews(items: NewsItem[], stockId: number | null) {
+  if (!items.length) return 0;
+  const db = await getDb();
+  const added = await db
+    .insert(newsItems)
+    .values(
+      items.map((n) => ({
         id: n.id,
         stockId,
         headline: n.headline,
@@ -64,12 +73,11 @@ function upsertNews(items: NewsItem[], stockId: number | null) {
         source: n.source,
         url: n.url,
         publishedAt: n.publishedAt,
-      })
-      .onConflictDoNothing()
-      .run();
-    added += r.changes;
-  }
-  return added;
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ id: newsItems.id });
+  return added.length;
 }
 
 /** Returns how many new items were stored (used to trigger re-scoring on new news). */
@@ -91,21 +99,28 @@ export async function refreshMarketNews() {
 export async function refreshEarnings(stockId: number, ticker: string) {
   const p = getProvider();
   const [hist, next] = await Promise.all([p.getEarningsHistory(ticker), p.getEarningsCalendar(ticker).catch(() => null)]);
-  const db = getDb();
-  for (const q of hist) {
-    db.insert(earnings)
-      .values({ stockId, ...q })
+  const db = await getDb();
+  const byPeriod = new Map(hist.map((q) => [q.period, { stockId, ...q }]));
+  if (byPeriod.size) {
+    await db
+      .insert(earnings)
+      .values([...byPeriod.values()])
       .onConflictDoUpdate({
         target: [earnings.stockId, earnings.period],
-        set: { epsActual: q.epsActual, epsEstimate: q.epsEstimate, revenueActual: q.revenueActual, revenueEstimate: q.revenueEstimate, reportDate: q.reportDate },
-      })
-      .run();
+        set: {
+          epsActual: sql`excluded.eps_actual`,
+          epsEstimate: sql`excluded.eps_estimate`,
+          revenueActual: sql`excluded.revenue_actual`,
+          revenueEstimate: sql`excluded.revenue_estimate`,
+          reportDate: sql`excluded.report_date`,
+        },
+      });
   }
   const now = new Date().toISOString();
-  db.insert(earningsCalendar)
+  await db
+    .insert(earningsCalendar)
     .values({ stockId, nextReportDate: next?.nextReportDate ?? null, fetchedAt: now })
-    .onConflictDoUpdate({ target: earningsCalendar.stockId, set: { nextReportDate: next?.nextReportDate ?? null, fetchedAt: now } })
-    .run();
+    .onConflictDoUpdate({ target: earningsCalendar.stockId, set: { nextReportDate: next?.nextReportDate ?? null, fetchedAt: now } });
   return hist.length;
 }
 
@@ -137,47 +152,46 @@ export async function ingestTicker(stockId: number, ticker: string): Promise<Ing
 
 // ---------- read helpers used by scoring and jobs ----------
 
-export function loadCandles(stockId: number, sinceDays?: number) {
-  const db = getDb();
+export async function loadCandles(stockId: number, sinceDays?: number) {
+  const db = await getDb();
   const where = sinceDays
     ? and(eq(candles.stockId, stockId), gte(candles.date, new Date(Date.now() - sinceDays * DAY).toISOString().slice(0, 10)))
     : eq(candles.stockId, stockId);
-  return db.select().from(candles).where(where).orderBy(candles.date).all();
+  return db.select().from(candles).where(where).orderBy(candles.date);
 }
 
-export function loadCompanyNews(stockId: number, days = 7) {
+export async function loadCompanyNews(stockId: number, days = 7) {
   const since = new Date(Date.now() - days * DAY).toISOString();
-  return getDb()
+  return (await getDb())
     .select()
     .from(newsItems)
     .where(and(eq(newsItems.stockId, stockId), gte(newsItems.publishedAt, since)))
-    .orderBy(desc(newsItems.publishedAt))
-    .all();
+    .orderBy(desc(newsItems.publishedAt), newsItems.id);
 }
 
-export function loadMarketNews(hours = 36, limit = 50) {
+export async function loadMarketNews(hours = 36, limit = 50) {
   const since = new Date(Date.now() - hours * 3600_000).toISOString();
-  return getDb()
+  return (await getDb())
     .select()
     .from(newsItems)
     .where(and(isNull(newsItems.stockId), gte(newsItems.publishedAt, since)))
-    .orderBy(desc(newsItems.publishedAt))
-    .limit(limit)
-    .all();
+    .orderBy(desc(newsItems.publishedAt), newsItems.id)
+    .limit(limit);
 }
 
-export function latestQuote(stockId: number) {
-  return getDb().select().from(quotes).where(eq(quotes.stockId, stockId)).orderBy(desc(quotes.fetchedAt)).limit(1).get() ?? null;
+export async function latestQuote(stockId: number) {
+  const [row] = await (await getDb()).select().from(quotes).where(eq(quotes.stockId, stockId)).orderBy(desc(quotes.fetchedAt), desc(quotes.id)).limit(1);
+  return row ?? null;
 }
 
-export function loadEarnings(stockId: number) {
-  const db = getDb();
-  const hist = db.select().from(earnings).where(eq(earnings.stockId, stockId)).orderBy(earnings.period).all().slice(-8);
-  const next = db.select().from(earningsCalendar).where(eq(earningsCalendar.stockId, stockId)).get() ?? null;
+export async function loadEarnings(stockId: number) {
+  const db = await getDb();
+  const hist = (await db.select().from(earnings).where(eq(earnings.stockId, stockId)).orderBy(earnings.period)).slice(-8);
+  const [next] = await db.select().from(earningsCalendar).where(eq(earningsCalendar.stockId, stockId));
   return { history: hist, nextReportDate: next?.nextReportDate ?? null };
 }
 
-export function pruneOldQuotes(keepDays = 30) {
+export async function pruneOldQuotes(keepDays = 30) {
   const cutoff = new Date(Date.now() - keepDays * DAY).toISOString();
-  getDb().run(sql`DELETE FROM quotes WHERE fetched_at < ${cutoff}`);
+  await (await getDb()).delete(quotes).where(lt(quotes.fetchedAt, cutoff));
 }

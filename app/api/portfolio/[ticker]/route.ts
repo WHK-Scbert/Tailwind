@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function DELETE(_req: Request, { params }: { params: Promise<{ ticker: string }> }) {
   const { ticker } = await params;
   try {
-    return removeStock(decodeURIComponent(ticker)) ? NextResponse.json({ ok: true }) : notFound(ticker.toUpperCase());
+    return (await removeStock(decodeURIComponent(ticker))) ? NextResponse.json({ ok: true }) : notFound(ticker.toUpperCase());
   } catch (e) {
     return handleError(e);
   }

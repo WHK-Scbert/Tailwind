@@ -31,12 +31,11 @@ export function useTeamRun(onFinished: (run: RunState) => void) {
   const latest = useRef<RunState | null>(null);
 
   const update = useCallback((fn: (r: RunState) => RunState) => {
-    setRun((prev) => {
-      if (!prev) return prev;
-      const next = fn(prev);
-      latest.current = next;
-      return next;
-    });
+    // Applied to the ref straight away, not inside setRun: React runs a state updater later,
+    // and the finished run is read from the ref to be saved as soon as the last update is made.
+    if (!latest.current) return;
+    latest.current = fn(latest.current);
+    setRun(latest.current);
   }, []);
 
   /** POST with the budget confirmation step: past the monthly cap the server asks first. */

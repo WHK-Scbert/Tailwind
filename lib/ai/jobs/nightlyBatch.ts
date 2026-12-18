@@ -19,14 +19,14 @@ const KEY = "pending_card_batch";
 
 export async function submitNightlyBatch(): Promise<{ submitted: number; batchId?: string; reason?: string }> {
   if (!aiConfigured()) return { submitted: 0, reason: "Claude is not configured" };
-  if (getRaw<PendingBatch>(KEY)) return { submitted: 0, reason: "A batch is already pending" };
-  if (overBudget()) return { submitted: 0, reason: "Over the monthly budget; nightly pass skipped" };
-  const ids = getDb().select({ id: stocks.id }).from(stocks).all();
+  if (await getRaw<PendingBatch>(KEY)) return { submitted: 0, reason: "A batch is already pending" };
+  if (await overBudget()) return { submitted: 0, reason: "Over the monthly budget; nightly pass skipped" };
+  const ids = await (await getDb()).select({ id: stocks.id }).from(stocks).orderBy(stocks.id);
   const requests: { custom_id: string; params: ReturnType<typeof buildParams> }[] = [];
   const items: PendingBatch["items"] = {};
   for (const { id } of ids) {
-    const ctx = prepareCard(id);
-    const prev = latestScore(id);
+    const ctx = await prepareCard(id);
+    const prev = await latestScore(id);
     if (prev && prev.inputHash === ctx.hash && !prev.staleReason) continue; // unchanged input
     const custom_id = `card-${id}`;
     requests.push({
@@ -37,12 +37,12 @@ export async function submitNightlyBatch(): Promise<{ submitted: number; batchId
   }
   if (!requests.length) return { submitted: 0, reason: "No inputs changed" };
   const batch = await getClient().messages.batches.create({ requests });
-  setRaw(KEY, { batchId: batch.id, submittedAt: new Date().toISOString(), items } satisfies PendingBatch);
+  await setRaw(KEY, { batchId: batch.id, submittedAt: new Date().toISOString(), items } satisfies PendingBatch);
   return { submitted: requests.length, batchId: batch.id };
 }
 
 export async function collectNightlyBatch(): Promise<{ status: string; saved?: number; failed?: number }> {
-  const pending = getRaw<PendingBatch>(KEY);
+  const pending = await getRaw<PendingBatch>(KEY);
   if (!pending) return { status: "none" };
   const client = getClient();
   const batch = await client.messages.batches.retrieve(pending.batchId);
@@ -54,27 +54,27 @@ export async function collectNightlyBatch(): Promise<{ status: string; saved?: n
     if (!item) continue;
     let ctx;
     try {
-      ctx = prepareCard(item.stockId);
+      ctx = await prepareCard(item.stockId);
     } catch {
       continue; // stock was removed
     }
     if (r.result.type !== "succeeded") {
       failed++;
-      markCardStale(ctx, `Nightly batch request ${r.result.type}`);
+      await markCardStale(ctx, `Nightly batch request ${r.result.type}`);
       continue;
     }
     const msg = r.result.message;
-    logUsage("stock_card", msg.model, usageFromResponse(msg.usage), true);
+    await logUsage("stock_card", msg.model, usageFromResponse(msg.usage), true);
     const v = validateAnswer(answerText(msg.content), StockCardScore, (d) => checkCard(d, new Set(ctx.news.map((n) => n.id))));
     if (msg.stop_reason === "end_turn" && v.ok) {
-      saveCard(ctx, v.data, msg.model, item.hash);
+      await saveCard(ctx, v.data, msg.model, item.hash);
       saved++;
     } else {
       // No retry in the batch path; the next brief-triggered run will rescore live.
       failed++;
-      markCardStale(ctx, `Nightly batch output failed validation${v.ok ? ` (stop reason ${msg.stop_reason})` : `: ${v.errors[0]}`}`);
+      await markCardStale(ctx, `Nightly batch output failed validation${v.ok ? ` (stop reason ${msg.stop_reason})` : `: ${v.errors[0]}`}`);
     }
   }
-  setRaw(KEY, null);
+  await setRaw(KEY, null);
   return { status: "ended", saved, failed };
 }

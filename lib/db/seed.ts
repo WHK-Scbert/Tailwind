@@ -1,6 +1,6 @@
 // Default factor list (spec 4.2) and default settings. Idempotent.
 import { sql } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { factors, settings } from "./schema";
 
 export const DEFAULT_FACTORS: { name: string; description: string }[] = [
@@ -52,16 +52,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useBatchForNightly: true,
 };
 
-export function seedDefaults(db: BetterSQLite3Database<Record<string, unknown>>) {
-  const count = db.select({ n: sql<number>`count(*)` }).from(factors).get();
+export async function seedDefaults(db: PgDatabase<PgQueryResultHKT, Record<string, unknown>>) {
+  const [count] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(factors);
   if (!count || count.n === 0) {
-    for (const f of DEFAULT_FACTORS) {
-      db.insert(factors).values({ name: f.name, description: f.description, active: true }).onConflictDoNothing().run();
-    }
+    await db
+      .insert(factors)
+      .values(DEFAULT_FACTORS.map((f) => ({ name: f.name, description: f.description, active: true })))
+      .onConflictDoNothing();
   }
-  const existing = db.select({ key: settings.key }).from(settings).all();
-  const have = new Set(existing.map((r) => r.key));
-  for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
-    if (!have.has(key)) db.insert(settings).values({ key, valueJson: JSON.stringify(value) }).run();
-  }
+  // Only fills in keys that are missing; a setting the user changed is never overwritten.
+  await db
+    .insert(settings)
+    .values(Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({ key, valueJson: JSON.stringify(value) })))
+    .onConflictDoNothing();
 }
