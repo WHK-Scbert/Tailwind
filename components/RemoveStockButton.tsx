@@ -13,7 +13,7 @@ export function RemoveStockButton({ ticker }: { ticker: string }) {
         className="btn btn-danger w-full"
         disabled={busy}
         onClick={async () => {
-          if (!confirm(`Remove ${ticker} and its stored history from Market Pulse?`)) return;
+          if (!confirm(`Remove ${ticker} and its stored history from Tailwind?`)) return;
           setBusy(true);
           const r = await api(`/api/portfolio/${encodeURIComponent(ticker)}`, { method: "DELETE" });
           setBusy(false);
