@@ -238,6 +238,27 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
     }
     chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1));
 
+    // Studies that colour the price bars (CDC Action Zone) and mark signals on them.
+    const shown = outputs.filter((o) => !o.study.hidden);
+    const barColors = shown.find((o) => o.barColors)?.barColors;
+    if (barColors && chartType !== "line" && chartType !== "area") {
+      const rows = chartType === "heikin" ? heikinAshi(candles) : candles;
+      const hollow = chartType === "hollow";
+      main.setData(
+        rows.map((c, i) => {
+          const col = barColors[i];
+          const base = { time: t(c.date), open: c.open, high: c.high, low: c.low, close: c.close };
+          if (!col) return base;
+          if (chartType === "bars") return { ...base, color: col };
+          return { ...base, color: hollow && c.close >= c.open ? "rgba(0,0,0,0)" : col, wickColor: col, borderColor: col };
+        }),
+      );
+    }
+    const studyMarks = shown
+      .flatMap((o) => o.markers ?? [])
+      .filter((m) => m.index >= 0 && m.index < candles.length)
+      .map((m) => ({ time: t(candles[m.index].date), position: m.position === "above" ? ("aboveBar" as const) : ("belowBar" as const), shape: m.shape, color: m.color, text: m.text }));
+
     // Earnings report dates.
     const dates = new Set(candles.map((c) => c.date));
     const marks = earningsDates
@@ -246,7 +267,7 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       .filter((d, i, a) => a.indexOf(d) === i)
       .sort()
       .map((d) => ({ time: t(d), position: "belowBar" as const, shape: "circle" as const, color: accent, text: "E" }));
-    createSeriesMarkers(main, marks);
+    createSeriesMarkers(main, [...marks, ...studyMarks].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0)));
 
     main.attachPrimitive(layer);
     layer.set({ candles });

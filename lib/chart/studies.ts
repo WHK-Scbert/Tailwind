@@ -1,9 +1,10 @@
 // Chart studies: the indicators a user can add to the chart, their settings and how each one is computed.
 // Pure (no server imports): the chart renders these and the AI analysis route summarises the same numbers.
 import { atr, bollinger, ema, macd, rsi, sma, stdDev, type Series } from "../indicators";
+import { CDC_ZONE_COLOR, cdcActionZone } from "./cdc";
 import type { Candle } from "./types";
 
-export const STUDY_KINDS = ["sma", "ema", "bb", "volume", "rsi", "macd", "stddev", "atr", "structure", "vrvp"] as const;
+export const STUDY_KINDS = ["sma", "ema", "bb", "volume", "rsi", "macd", "stddev", "atr", "structure", "vrvp", "cdc"] as const;
 export type StudyKind = (typeof STUDY_KINDS)[number];
 
 export interface Study {
@@ -83,6 +84,19 @@ export const STUDY_DEFS: Record<StudyKind, StudyDef> = {
     params: [{ key: "length", label: "Swing length", min: 2, max: 50, default: 5 }],
     multiple: false,
   },
+  cdc: {
+    kind: "cdc",
+    name: "CDC Action Zone",
+    short: "CDC",
+    description: "Fast and slow EMAs of the OHLC4 price colour each bar: green buy zone, red sell zone, blue and yellow for the turns in between. Marks Buy on the first green bar after a sell, and Sell on the first red bar after a buy.",
+    placement: "overlay",
+    params: [
+      { key: "fast", label: "Fast EMA", min: 2, max: 200, default: 12 },
+      { key: "slow", label: "Slow EMA", min: 3, max: 400, default: 26 },
+      { key: "smooth", label: "Smoothing", min: 1, max: 20, default: 1 },
+    ],
+    multiple: false,
+  },
   vrvp: {
     kind: "vrvp",
     name: "Volume Profile (visible range)",
@@ -138,6 +152,7 @@ export function studyTitle(s: Study): string {
   if (s.kind === "volume") return "Vol";
   if (s.kind === "structure") return `Structure ${s.params.length}`;
   if (s.kind === "vrvp") return `VPVR ${s.params.rows}`;
+  if (s.kind === "cdc") return `CDC ${s.params.fast}, ${s.params.slow}`;
   return `${def.short} ${def.params.map((p) => s.params[p.key]).join(", ")}`;
 }
 
@@ -147,8 +162,16 @@ export interface Plot {
   color: string;
   style: "line" | "histogram" | "dashed";
   values: Series;
-  /** Per-bar colours for histograms. */
+  /** Per-bar colours for histograms, or per-point colours for lines. */
   colors?: (string | null)[];
+}
+
+export interface StudyMarker {
+  index: number;
+  position: "above" | "below";
+  color: string;
+  text: string;
+  shape: "arrowUp" | "arrowDown";
 }
 
 export interface StudyOutput {
@@ -156,6 +179,10 @@ export interface StudyOutput {
   plots: Plot[];
   /** Fixed guide lines (RSI 30 and 70, MACD zero). */
   guides?: number[];
+  /** Colours for the price bars themselves (CDC Action Zone), one per bar. */
+  barColors?: (string | null)[];
+  /** Signals marked on the price bars. */
+  markers?: StudyMarker[];
 }
 
 export const UP = "#34d399";
@@ -206,6 +233,23 @@ export function computeStudy(study: Study, candles: Candle[]): StudyOutput {
       return { study, plots: [{ key: "v", label: "StdDev", color: c, style: "line", values: stdDev(closes, p.length) }] };
     case "atr":
       return { study, plots: [{ key: "v", label: "ATR", color: c, style: "line", values: atr(candles, p.length) }] };
+    case "cdc": {
+      const r = cdcActionZone(candles, p.fast, p.slow, p.smooth);
+      const trend = r.fast.map((f, i) => (f === null || r.slow[i] === null ? null : f > r.slow[i]! ? UP : DOWN));
+      return {
+        study,
+        plots: [
+          { key: "fast", label: "Fast", color: UP, style: "line", values: r.fast, colors: trend },
+          { key: "slow", label: "Slow", color: c, style: "line", values: r.slow },
+        ],
+        barColors: r.zone.map((z) => (z ? CDC_ZONE_COLOR[z] : null)),
+        markers: r.signals.map((sg) =>
+          sg.side === "buy"
+            ? { index: sg.index, position: "below" as const, color: CDC_ZONE_COLOR.green, text: "Buy", shape: "arrowUp" as const }
+            : { index: sg.index, position: "above" as const, color: CDC_ZONE_COLOR.red, text: "Sell", shape: "arrowDown" as const },
+        ),
+      };
+    }
     default:
       return { study, plots: [] };
   }
