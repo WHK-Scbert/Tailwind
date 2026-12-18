@@ -24,7 +24,17 @@ interface AddResult {
   ingest: { failed: { step: string; error: string }[] } | null;
 }
 
-export function AddStockModal({ onClose, claudeConfigured }: { onClose: () => void; claudeConfigured: boolean }) {
+interface Props {
+  onClose: () => void;
+  claudeConfigured: boolean;
+  /** Called as soon as the user picks a stock, so the grid can show a "Not ready" card. */
+  onAddStart?: (ticker: string, name: string) => void;
+  /** The stock is stored: refresh the grid so its card appears. */
+  onAdded?: (ticker: string) => void;
+  onAddFailed?: (ticker: string, error: string) => void;
+}
+
+export function AddStockModal({ onClose, claudeConfigured, onAddStart, onAdded, onAddFailed }: Props) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState("");
@@ -56,15 +66,18 @@ export function AddStockModal({ onClose, claudeConfigured }: { onClose: () => vo
     return () => clearTimeout(t);
   }, [q, step]);
 
-  const add = async (ticker: string, confirm = false) => {
+  const add = async (ticker: string, confirm = false, name = ticker) => {
     setPending(ticker);
     setStep("adding");
     setErr(null);
+    onAddStart?.(ticker, name);
     const r = await api<AddResult>("/api/portfolio", { method: "POST", body: JSON.stringify({ ticker, confirm }) });
     if (!r.ok) {
+      onAddFailed?.(ticker, r.err.error);
       setStep("search");
       return setErr(r.err);
     }
+    onAdded?.(r.data.ticker);
     setAdded(r.data);
     setExps(r.data.exposures.map((e) => ({ ...e })));
     setStep("edit");
@@ -134,7 +147,7 @@ export function AddStockModal({ onClose, claudeConfigured }: { onClose: () => vo
                   <span className="min-w-0">
                     <span className="num font-semibold">{m.ticker}</span> <span className="text-sm text-fg2">{m.name}</span>
                   </span>
-                  <button className="btn" onClick={() => add(m.ticker)}>
+                  <button className="btn" onClick={() => add(m.ticker, false, m.name)}>
                     Add
                   </button>
                 </li>

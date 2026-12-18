@@ -114,6 +114,15 @@ export interface StructuredResult<T> {
   webSources: { url: string; title: string }[];
 }
 
+/**
+ * The JSON schema for structured output, without the SDK's own parser. With the parser the SDK
+ * throws on the first validation problem, which skips the retry in runStructured.
+ */
+function jsonFormat(schema: z.ZodType): Anthropic.JSONOutputFormat {
+  const { type, schema: json } = zodOutputFormat(schema as never);
+  return { type, schema: json };
+}
+
 /** Build the request params. Exported so the nightly batch can reuse exactly the same shape. */
 export function buildParams<T>(req: Pick<StructuredRequest<T>, "job" | "schema" | "system" | "tools">, messages: Anthropic.MessageParam[]) {
   const cfg = JOBS[req.job];
@@ -125,7 +134,7 @@ export function buildParams<T>(req: Pick<StructuredRequest<T>, "job" | "schema" 
     system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
     messages,
     thinking: cfg.thinking,
-    output_config: { effort: cfg.effort, format: zodOutputFormat(req.schema as never) },
+    output_config: { effort: cfg.effort, format: jsonFormat(req.schema) },
   };
   if (req.tools?.length) params.tools = req.tools;
   return params;

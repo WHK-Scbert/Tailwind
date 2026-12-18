@@ -1,9 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PortfolioItem } from "@/lib/queries";
 import { StockCard } from "./StockCard";
 import { AddStockModal } from "./AddStockModal";
 import { SectionHead } from "./PageHeader";
+import { PendingStockCard, type PendingStock } from "./PendingStockCard";
 
 type SortKey = "manual" | "outlook" | "change" | "alpha";
 const SORTS: [SortKey, string][] = [
@@ -16,6 +18,23 @@ const SORTS: [SortKey, string][] = [
 export function PortfolioGrid({ items, now, claudeConfigured }: { items: PortfolioItem[]; now: number; claudeConfigured: boolean }) {
   const [sort, setSort] = useState<SortKey>("manual");
   const [adding, setAdding] = useState(false);
+  const router = useRouter();
+  // Stocks being added: shown as placeholder cards until the refreshed list includes them.
+  const [pending, setPending] = useState<PendingStock[]>([]);
+  useEffect(() => {
+    setPending((ps) => {
+      const next = ps.filter((p) => p.status === "failed" || !items.some((it) => it.stock.ticker === p.ticker));
+      return next.length === ps.length ? ps : next;
+    });
+  }, [items]);
+  const onAddStart = useCallback((ticker: string, name: string) => {
+    setPending((ps) => [...ps.filter((p) => p.ticker !== ticker), { ticker, name, status: "loading" }]);
+  }, []);
+  const onAdded = useCallback(() => router.refresh(), [router]);
+  const onAddFailed = useCallback((ticker: string, error: string) => {
+    setPending((ps) => ps.map((p) => (p.ticker === ticker ? { ...p, status: "failed", error } : p)));
+  }, []);
+  const shownPending = pending.filter((p) => !items.some((it) => it.stock.ticker === p.ticker));
   const sorted = useMemo(() => {
     const a = [...items];
     if (sort === "outlook") a.sort((x, y) => (y.score?.outlook ?? -99) - (x.score?.outlook ?? -99));
@@ -41,7 +60,7 @@ export function PortfolioGrid({ items, now, claudeConfigured }: { items: Portfol
           </button>
         </div>
       </SectionHead>
-      {sorted.length === 0 ? (
+      {sorted.length === 0 && shownPending.length === 0 ? (
         <div className="card flex flex-col items-center px-6 py-14 text-center">
           <p className="serif text-3xl">No stocks yet</p>
           <p className="mt-2 max-w-md text-sm text-fg2">Add a ticker and Market Pulse starts tracking its price, news and earnings, and scores its outlook from −5 to +5.</p>
@@ -56,9 +75,14 @@ export function PortfolioGrid({ items, now, claudeConfigured }: { items: Portfol
               <StockCard item={it} now={now} />
             </li>
           ))}
+          {shownPending.map((p) => (
+            <li key={`pending-${p.ticker}`}>
+              <PendingStockCard item={p} onDismiss={() => setPending((ps) => ps.filter((x) => x.ticker !== p.ticker))} />
+            </li>
+          ))}
         </ul>
       )}
-      {adding && <AddStockModal onClose={() => setAdding(false)} claudeConfigured={claudeConfigured} />}
+      {adding && <AddStockModal onClose={() => setAdding(false)} claudeConfigured={claudeConfigured} onAddStart={onAddStart} onAdded={onAdded} onAddFailed={onAddFailed} />}
     </section>
   );
 }

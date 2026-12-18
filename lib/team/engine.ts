@@ -2,6 +2,12 @@
 // short: the browser drives the loop (plan -> agents -> review -> follow-ups -> report)
 // and holds the run state. Nothing here is stored on the server except usage rows.
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+
+/** Schema only: without the SDK parser, a validation problem reaches our retry instead of throwing. */
+function jsonFormat(schema: z.ZodType) {
+  const { type, schema: json } = betaZodOutputFormat(schema as never);
+  return { type, schema: json };
+}
 import { z } from "zod";
 import { getClient, logUsage } from "../ai/client";
 import { MODELS, type UsageNumbers } from "../ai/models";
@@ -247,7 +253,7 @@ async function structured<T>(team: TeamSpec, schema: z.ZodType<T>, user: string,
       {
         max_tokens: 16_000,
         system: [{ type: "text", text: ceoSystem(team), cache_control: { type: "ephemeral" } }],
-        output_config: { effort: "medium", format: betaZodOutputFormat(schema as never) },
+        output_config: { effort: "medium", format: jsonFormat(schema) },
       },
       prompt,
       { signal },
