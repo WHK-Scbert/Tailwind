@@ -72,7 +72,7 @@ const INPUT = "input num h-7 py-0 text-xs";
 function OperandEditor({ o, onChange, label }: { o: Operand; onChange: (o: Operand) => void; label: string }) {
   return (
     <div className="flex flex-wrap items-center gap-1">
-      <select className="input h-7 py-0 text-xs" aria-label={`${label} source`} title={SOURCE_HELP[o.source]} value={o.source} onChange={(e) => onChange(blankOperand(e.target.value as Source))}>
+      <select className="input h-7 min-w-0 max-w-full py-0 text-xs" aria-label={`${label} source`} title={SOURCE_HELP[o.source]} value={o.source} onChange={(e) => onChange(blankOperand(e.target.value as Source))}>
         {SOURCES.map((s) => (
           <option key={s} value={s}>
             {SOURCE_LABEL[s]}
@@ -141,7 +141,7 @@ function RuleEditor({ rule, onChange, onRemove, n, group }: { rule: Rule; onChan
               <button
                 key={z}
                 type="button"
-                className="btn h-6 px-2 py-0 text-[11px]"
+                className="btn h-auto min-h-6 whitespace-normal px-2 py-1 text-[11px]"
                 aria-pressed={on}
                 onClick={() => onChange({ ...rule, zones: on ? (rule.zones ?? []).filter((x) => x !== z) : [...(rule.zones ?? []), z] })}
               >
@@ -170,7 +170,7 @@ function RuleEditor({ rule, onChange, onRemove, n, group }: { rule: Rule; onChan
           {rule.right && <OperandEditor label={`${name} right`} o={rule.right} onChange={(right) => onChange({ ...rule, right })} />}
         </>
       )}
-      <p className="text-[11px] text-fg2">{ruleText(rule)}</p>
+      <p className="break-words text-[11px] text-fg2">{ruleText(rule)}</p>
     </li>
   );
 }

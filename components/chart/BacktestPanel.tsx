@@ -90,6 +90,7 @@ interface Props {
 export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClose, onTrades }: Props) {
   const [list, setList] = useState<SavedStrategy[]>([]);
   const [durable, setDurable] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [build, setBuild] = useState<Build | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,6 +107,7 @@ export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClos
   const [positionPct, setPositionPct] = useState(100);
   const [feePct, setFeePct] = useState(0.1);
   const [result, setResult] = useState<BacktestResult | null>(null);
+  useEffect(() => setResult(null), [timeframe]);
   const [runErr, setRunErr] = useState<string | null>(null);
   const [showOnChart, setShowOnChart] = useState(true);
 
@@ -130,17 +132,21 @@ export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClos
         setList(local);
         setSelectedId((id) => id ?? local[0]?.id ?? null);
       }
-      if (cancelled) return;
+      setLoaded(true);
     })();
     return () => {
       cancelled = true;
     };
   }, []);
   useEffect(() => {
-    if (!list.length && !build) setBuild(blankBuild());
-  }, [list.length, build]);
+    if (loaded && !list.length && !build) setBuild(blankBuild());
+  }, [loaded, list.length, build]);
 
   const selected = list.find((s) => s.id === selectedId) ?? null;
+  const draftKey = build?.formula ? JSON.stringify(build.formula) : null;
+  useEffect(() => {
+    if (draftKey !== null) setResult(null);
+  }, [draftKey]);
 
   const save = async () => {
     if (!build?.formula) return;
@@ -215,18 +221,21 @@ export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClos
     return { from: years ? shiftYears(lastDate, years) : firstDate, to: lastDate };
   }, [period, customFrom, customTo, firstDate, lastDate]);
 
+  // While building, the draft is tested; otherwise the selected saved strategy.
+  const formulaToRun = build ? build.formula : (selected?.formula ?? null);
+  const runnable = formulaToRun !== null && checkStrategy(formulaToRun).length === 0;
   const run = useCallback(() => {
-    if (!selected) return;
+    if (!formulaToRun) return;
     setRunErr(null);
     try {
       const bars = aggregateCandles(daily, timeframe);
-      const r = runBacktest(bars, selected.formula, { from: range.from, to: range.to, bankroll, positionPct, feePct });
+      const r = runBacktest(bars, formulaToRun, { from: range.from, to: range.to, bankroll, positionPct, feePct });
       setResult(r);
     } catch (e) {
       setResult(null);
       setRunErr(e instanceof BacktestError ? e.message : `The backtest failed: ${(e as Error).message}`);
     }
-  }, [selected, daily, timeframe, range, bankroll, positionPct, feePct]);
+  }, [formulaToRun, daily, timeframe, range, bankroll, positionPct, feePct]);
 
   useEffect(() => {
     if (!result || !showOnChart) return onTrades(null);
@@ -241,7 +250,7 @@ export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClos
   useEffect(() => () => onTrades(null), [onTrades]);
 
   return (
-    <aside className="absolute inset-y-0 right-0 z-20 flex w-full flex-col border-l border-line bg-surface sm:w-[420px] lg:static lg:z-auto" aria-label={`Backtest ${ticker}`}>
+    <aside className="absolute inset-y-0 right-0 z-20 flex w-full min-w-0 flex-col border-l border-line bg-surface [overflow-wrap:anywhere] sm:w-[420px] lg:static lg:z-auto" aria-label={`Backtest ${ticker}`}>
       <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
           <Icon name="backtest" /> Backtest
@@ -304,7 +313,10 @@ export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClos
               </section>
             )}
             {!durable && list.length > 0 && <p className="text-[11px] text-fg3">Strategies are saved in this browser only, because the site has no database set up.</p>}
-
+          </>
+        )}
+        {(!build || build.formula) && (
+          <>
             <fieldset className="space-y-2 rounded-lg border border-line p-3">
               <legend className="px-1 text-xs uppercase tracking-wide text-fg2">Test settings</legend>
               <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Period">
@@ -327,18 +339,16 @@ export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClos
                   </label>
                 </div>
               )}
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Timeframe">
+                <span className="mr-1 text-xs text-fg2">Timeframe</span>
+                {TIMEFRAMES.map((t) => (
+                  <button key={t} className="btn h-7 px-2 py-0 text-xs" aria-pressed={timeframe === t} onClick={() => setTimeframe(t)}>
+                    {TIMEFRAME_LABEL[t]}
+                  </button>
+                ))}
+              </div>
               <div className="grid grid-cols-2 gap-2">
-                <label className="text-xs text-fg2">
-                  Timeframe
-                  <select className="input mt-1 h-8 w-full py-0 text-sm" value={timeframe} onChange={(e) => setTimeframe(e.target.value as Timeframe)}>
-                    {TIMEFRAMES.map((t) => (
-                      <option key={t} value={t}>
-                        {TIMEFRAME_LABEL[t]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs text-fg2">
+                <label className="col-span-2 text-xs text-fg2">
                   Starting bankroll ($)
                   <input type="number" min={1} className="input num mt-1 h-8 w-full py-0 text-sm" value={bankroll} onChange={(e) => setBankroll(Number(e.target.value) || 0)} />
                 </label>
@@ -356,8 +366,8 @@ export function BacktestPanel({ ticker, daily, timeframe: chartTimeframe, onClos
               </p>
             </fieldset>
 
-            <button className="btn btn-primary w-full justify-center" disabled={!selected} onClick={run}>
-              <Icon name="backtest" /> {result ? "Run again" : "Run backtest"}
+            <button className="btn btn-primary w-full justify-center" disabled={!runnable} onClick={run}>
+              <Icon name="backtest" /> {result ? "Run again" : build ? "Test this draft" : "Run backtest"}
             </button>
             {runErr && (
               <p role="alert" className="text-xs" style={{ color: "var(--neg-mid)" }}>
@@ -445,6 +455,10 @@ function BuildView({
         )}
       </div>
 
+      <label className="block text-xs text-fg2">
+        Strategy name
+        <input className="input mt-1 h-8 w-full py-0 text-sm" maxLength={80} placeholder={f ? f.name : "Optional: Claude suggests one"} value={build.name} onChange={(e) => set({ name: e.target.value })} />
+      </label>
       {!f && (
         <>
           <label className="block text-xs text-fg2" htmlFor="bt-desc">
@@ -463,7 +477,7 @@ function BuildView({
           {!build.description && (
             <div className="flex flex-wrap gap-1.5">
               {EXAMPLES.map((x) => (
-                <button key={x} className="rounded-full border border-line px-2.5 py-1 text-left text-[11px] text-fg2 hover:border-accent" onClick={() => set({ description: x })}>
+                <button key={x} className="max-w-full rounded-2xl border border-line px-2.5 py-1 text-left text-[11px] text-fg2 hover:border-accent" onClick={() => set({ description: x })}>
                   {x}
                 </button>
               ))}
@@ -481,7 +495,7 @@ function BuildView({
               <p className="text-[11px] text-fg2">{q.why}</p>
               <div className="flex flex-wrap gap-1">
                 {q.options.map((o) => (
-                  <button key={o} className="btn h-6 px-2 py-0 text-[11px]" aria-pressed={build.replies[i] === o} onClick={() => set({ replies: build.replies.map((r, j) => (j === i ? o : r)) })}>
+                  <button key={o} className="btn h-auto min-h-6 max-w-full whitespace-normal break-words px-2 py-1 text-left text-[11px] leading-snug" aria-pressed={build.replies[i] === o} onClick={() => set({ replies: build.replies.map((r, j) => (j === i ? o : r)) })}>
                     {o}
                   </button>
                 ))}
@@ -489,7 +503,7 @@ function BuildView({
               <input className="input h-8 w-full py-0 text-sm" placeholder="Or type your answer" aria-label={`Answer: ${q.question}`} value={build.replies[i] ?? ""} onChange={(e) => set({ replies: build.replies.map((r, j) => (j === i ? e.target.value : r)) })} />
             </div>
           ))}
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             <button className="btn btn-primary h-8 flex-1 justify-center py-0 text-xs" disabled={busy || !answered} onClick={() => onTranslate({ draftNow: false, previous: f, description: build.description })}>
               {busy ? "Claude is reading…" : "Send answers"}
             </button>
@@ -508,10 +522,6 @@ function BuildView({
 
       {f && (
         <div className="space-y-3">
-          <label className="block text-xs text-fg2">
-            Name
-            <input className="input mt-1 h-8 w-full py-0 text-sm" maxLength={80} value={build.name} onChange={(e) => set({ name: e.target.value })} />
-          </label>
           <div className="rounded-lg border border-line p-3 text-xs">
             <FormulaView s={f} />
             {f.assumptions.length > 0 && (

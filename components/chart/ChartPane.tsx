@@ -26,10 +26,11 @@ import { heikinAshi, indexOfDate } from "@/lib/chart/timeframe";
 import { POINTS_NEEDED, type Anchor, type Candle, type Drawing, type DrawingType } from "@/lib/chart/types";
 import { DrawingLayer, type Hit } from "./drawingLayer";
 import { ForecastOverlay, type Forecast } from "./ForecastOverlay";
+import { VolumeCandleSeries } from "./volumeCandles";
 
-export const CHART_TYPES = ["candles", "hollow", "bars", "heikin", "line", "area"] as const;
+export const CHART_TYPES = ["candles", "hollow", "volume", "bars", "heikin", "line", "area"] as const;
 export type ChartType = (typeof CHART_TYPES)[number];
-export const CHART_TYPE_LABEL: Record<ChartType, string> = { candles: "Candles", hollow: "Hollow candles", bars: "Bars", heikin: "Heikin Ashi", line: "Line", area: "Area" };
+export const CHART_TYPE_LABEL: Record<ChartType, string> = { candles: "Candles", hollow: "Hollow candles", volume: "Volume candles", bars: "Bars", heikin: "Heikin Ashi", line: "Line", area: "Area" };
 export type ScaleMode = "normal" | "log" | "percent";
 
 export interface ChartPaneHandle {
@@ -196,6 +197,9 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
     } else if (chartType === "area") {
       main = add(chart.addSeries(AreaSeries, { lineColor: accent, topColor: accent + "55", bottomColor: accent + "05", lineWidth: 2 }));
       main.setData(closes);
+    } else if (chartType === "volume") {
+      main = add(chart.addCustomSeries(new VolumeCandleSeries(), { upColor: up, downColor: down }) as unknown as ISeriesApi<SeriesType>);
+      main.setData(candles.map((c) => ({ time: t(c.date), open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume })) as never);
     } else if (chartType === "bars") {
       main = add(chart.addSeries(BarSeries, { upColor: up, downColor: down }));
       main.setData(ohlc(candles));
@@ -250,6 +254,7 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
         rows.map((c, i) => {
           const col = barColors[i];
           const base = { time: t(c.date), open: c.open, high: c.high, low: c.low, close: c.close };
+          if (chartType === "volume") return { ...base, volume: c.volume, ...(col ? { fill: col } : {}) };
           if (!col) return base;
           if (chartType === "bars") return { ...base, color: col };
           return { ...base, color: hollow && c.close >= c.open ? "rgba(0,0,0,0)" : col, wickColor: col, borderColor: col };
