@@ -39,9 +39,14 @@ interface Props {
   plan: PlanPrices;
   onPlanChange: (p: PlanPrices) => void;
   onClose: () => void;
+  /** Called with each new result (null while running), so the chart can draw the replays. */
+  onResult?: (r: TimeMachineResult | null) => void;
+  /** Whether the replays are drawn on the chart. */
+  showOnChart?: boolean;
+  onToggleChart?: () => void;
 }
 
-export function TimeMachinePanel({ ticker, plan, onPlanChange, onClose }: Props) {
+export function TimeMachinePanel({ ticker, plan, onPlanChange, onClose, onResult, showOnChart = true, onToggleChart }: Props) {
   const [entryTime, setEntryTime] = useState("10:00");
   const [until, setUntil] = useState("16:00");
   const [seed, setSeed] = useState(19);
@@ -54,6 +59,7 @@ export function TimeMachinePanel({ ticker, plan, onPlanChange, onClose }: Props)
   const [note, setNote] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => onResult?.(result), [result, onResult]);
 
   const side = plan.stop < plan.entry && plan.entry < plan.target ? "long" : plan.target < plan.entry && plan.entry < plan.stop ? "short" : null;
   const risk = Math.abs(plan.entry - plan.stop);
@@ -228,6 +234,11 @@ export function TimeMachinePanel({ ticker, plan, onPlanChange, onClose }: Props)
         <button className="btn btn-primary w-full justify-center" disabled={!side || running !== null} onClick={() => run()}>
           <Icon name="clock" /> {running === "sim" ? "Replaying 10,000 sessions…" : running === "claude" ? "Claude is writing…" : result ? "Run again" : "Run the Time Machine"}
         </button>
+        {result && onToggleChart && (
+          <button className="btn w-full justify-center" aria-pressed={showOnChart} onClick={onToggleChart}>
+            {showOnChart ? "Hide replays on the chart" : "Show replays on the chart"}
+          </button>
+        )}
         {stale && result && <p className="text-xs text-warn">The plan changed since this run. Run again to update the odds.</p>}
 
         {note && <p className="text-xs text-fg2">{note}</p>}

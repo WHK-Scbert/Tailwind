@@ -12,7 +12,15 @@ import { atr } from "@/lib/indicators";
 import { DRAWING_TYPES, TIMEFRAME_LABEL, TIMEFRAMES, type Candle, type Drawing, type DrawingType, type Timeframe } from "@/lib/chart/types";
 import { api, EmptyState, ErrorState, Skeleton, type ApiErr } from "../States";
 import { AiPanel } from "./AiPanel";
+import type { TimeMachineResult } from "@/lib/chart/timemachine";
+import type { Forecast } from "./ForecastOverlay";
 import { TimeMachinePanel, type PlanPrices } from "./TimeMachinePanel";
+
+/** "14:05" to "2:05 PM". */
+const clock12 = (t: string) => {
+  const [h, m] = t.split(":").map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
 import { CHART_TYPE_LABEL, CHART_TYPES, ChartPane, type ChartPaneHandle, type ChartType, type ScaleMode } from "./ChartPane";
 import { BAR_BTN, Icon, ICON_BTN, type IconName } from "./icons";
 
@@ -127,6 +135,8 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const [aiOpen, setAiOpen] = useState(false);
   const [tmOpen, setTmOpen] = useState(false);
   const [plan, setPlan] = useState<PlanPrices | null>(null);
+  const [tmResult, setTmResult] = useState<TimeMachineResult | null>(null);
+  const [tmOnChart, setTmOnChart] = useState(true);
   const [history, setHistory] = useState<{ past: Drawing[][]; future: Drawing[][] }>({ past: [], future: [] });
 
   const pane = useRef<ChartPaneHandle>(null);
@@ -266,6 +276,11 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
     const line = (id: string, price: number, color: string, text: string): Drawing => ({ id, type: "hline", points: [{ date, price }], color, width: 2, text, source: "tm" });
     return [line("tm-target", plan.target, "#34d399", "Target"), line("tm-entry", plan.entry, "#8ea2ff", "Entry"), line("tm-stop", plan.stop, "#fb7185", "Stop")];
   }, [tmOpen, plan, bars]);
+  const forecast = useMemo((): Forecast | null => {
+    if (!tmOpen || !tmOnChart || !tmResult) return null;
+    const last = tmResult.fan[tmResult.fan.length - 1]?.time ?? tmResult.plan.until;
+    return { entry: tmResult.plan.entry, stop: tmResult.plan.stop, target: tmResult.plan.target, fan: tmResult.fan, paths: tmResult.samplePaths, fromLabel: clock12(tmResult.plan.entryTime), toLabel: clock12(last) };
+  }, [tmOpen, tmOnChart, tmResult]);
   const shownDrawings = useMemo(() => (planLines.length ? [...drawings, ...planLines] : drawings), [drawings, planLines]);
   const onDrawingsChange = useCallback((next: Drawing[]) => {
     const lines = next.filter((d) => d.source === "tm");
@@ -576,6 +591,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
         <div className="relative min-w-0 flex-1">
           <ChartPane
             ref={pane}
+            forecast={forecast}
             candles={bars}
             seriesKey={`${ticker}:${timeframe}`}
             chartType={chartType}
@@ -743,6 +759,9 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
               setTmOpen(false);
               setSelectedId(null);
             }}
+            onResult={setTmResult}
+            showOnChart={tmOnChart}
+            onToggleChart={() => setTmOnChart((v) => !v)}
           />
         )}
         {aiOpen && <AiPanel ticker={ticker} timeframeLabel={TIMEFRAME_LABEL[timeframe]} getContext={getContext} onPlotLevels={plotLevels} onClose={() => setAiOpen(false)} />}

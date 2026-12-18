@@ -1,7 +1,7 @@
 "use client";
 // Hosts the Lightweight Charts instance: builds the price series and study panes, attaches the
 // drawing layer, and turns pointer input into drawings (place, select, move, reshape).
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   AreaSeries,
   BarSeries,
@@ -25,6 +25,7 @@ import { newId, STUDY_DEFS, type StudyOutput } from "@/lib/chart/studies";
 import { heikinAshi, indexOfDate } from "@/lib/chart/timeframe";
 import { POINTS_NEEDED, type Anchor, type Candle, type Drawing, type DrawingType } from "@/lib/chart/types";
 import { DrawingLayer, type Hit } from "./drawingLayer";
+import { ForecastOverlay, type Forecast } from "./ForecastOverlay";
 
 export const CHART_TYPES = ["candles", "hollow", "bars", "heikin", "line", "area"] as const;
 export type ChartType = (typeof CHART_TYPES)[number];
@@ -62,6 +63,8 @@ interface Props {
   onHover: (index: number | null) => void;
   /** Top offset in pixels of each pane, for placing the legends. */
   onLayout: (tops: number[]) => void;
+  /** Time Machine replays to draw right of the last bar, or null. */
+  forecast?: Forecast | null;
 }
 
 const css = (v: string, fallback: string) => (typeof window === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(v).trim() || fallback);
@@ -87,6 +90,8 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
   const pending = useRef<{ drawing: Drawing; x: number; y: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const swallow = useRef(false);
+  // The chart and main series as state too, so the replay overlay re-renders when they change.
+  const [api, setApi] = useState<{ chart: IChartApi | null; main: ISeriesApi<SeriesType> | null }>({ chart: null, main: null });
 
   const reportLayout = () => {
     const chart = chartRef.current;
@@ -198,6 +203,7 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       main.setData(ohlc(chartType === "heikin" ? heikinAshi(candles) : candles));
     }
     mainRef.current = main;
+    setApi({ chart, main });
     chart.priceScale("right").applyOptions({ mode: scale === "log" ? PriceScaleMode.Logarithmic : scale === "percent" ? PriceScaleMode.Percentage : PriceScaleMode.Normal });
 
     const points = (values: (number | null)[], colors?: (string | null)[]) =>
@@ -422,5 +428,10 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
     };
   }, []);
 
-  return <div ref={box} className="absolute inset-0" style={{ touchAction: "none", cursor: tool ? "crosshair" : undefined }} />;
+  return (
+    <>
+      <div ref={box} className="absolute inset-0" style={{ touchAction: "none", cursor: tool ? "crosshair" : undefined }} />
+      <ForecastOverlay chart={api.chart} series={api.main} lastIndex={candles.length - 1} forecast={props.forecast ?? null} />
+    </>
+  );
 });
