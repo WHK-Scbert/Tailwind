@@ -13,18 +13,22 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/** Tailwind mark: wind lines pushing a rising arrow. Same drawing as app/icon.svg. */
 function Logo() {
   return (
     <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden>
       <defs>
-        <linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#b7c2ff" />
-          <stop offset="0.5" stopColor="#8ea2ff" />
-          <stop offset="1" stopColor="#5eead4" />
+        <linearGradient id="logo-g" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#5eead4" />
+          <stop offset="0.55" stopColor="#8ea2ff" />
+          <stop offset="1" stopColor="#c7d0ff" />
         </linearGradient>
       </defs>
       <rect x="0.5" y="0.5" width="27" height="27" rx="8" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.14)" />
-      <path d="M4.5 15h4l2.2-6 3.6 11 2.6-8 1.4 3h5.2" fill="none" stroke="url(#logo-g)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <g fill="none" stroke="url(#logo-g)" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 10h8.5M5 14.5h6.5M5 19h4" strokeWidth="2" opacity="0.8" />
+        <path d="M11.5 21.5 22.5 9.5M16.5 9.5h6v6" strokeWidth="2.3" />
+      </g>
     </svg>
   );
 }
