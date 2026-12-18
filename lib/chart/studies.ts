@@ -2,9 +2,10 @@
 // Pure (no server imports): the chart renders these and the AI analysis route summarises the same numbers.
 import { atr, bollinger, ema, macd, rsi, sma, stdDev, type Series } from "../indicators";
 import { CDC_ZONE_COLOR, cdcActionZone } from "./cdc";
+import { ichimoku, parabolicSar, rollingVwap, stochastic, supertrend, tsi, waveTrend } from "./moreIndicators";
 import type { Candle } from "./types";
 
-export const STUDY_KINDS = ["sma", "ema", "bb", "volume", "rsi", "macd", "stddev", "atr", "structure", "vrvp", "cdc"] as const;
+export const STUDY_KINDS = ["sma", "ema", "bb", "volume", "rsi", "macd", "stddev", "atr", "structure", "vrvp", "cdc", "supertrend", "ichimoku", "vwap", "psar", "stoch", "wavetrend", "tsi"] as const;
 export type StudyKind = (typeof STUDY_KINDS)[number];
 
 export interface Study {
@@ -106,6 +107,87 @@ export const STUDY_DEFS: Record<StudyKind, StudyDef> = {
     params: [{ key: "rows", label: "Rows", min: 8, max: 120, default: 40 }],
     multiple: false,
   },
+  supertrend: {
+    kind: "supertrend",
+    name: "Supertrend",
+    short: "Supertrend",
+    description: "A trailing line a multiple of the average true range from price. Green under price in an uptrend, red above it in a downtrend.",
+    placement: "overlay",
+    params: [
+      { key: "length", label: "ATR length", min: 2, max: 100, default: 10 },
+      { key: "mult", label: "Multiplier", min: 0.5, max: 10, step: 0.1, default: 3 },
+    ],
+    multiple: true,
+  },
+  ichimoku: {
+    kind: "ichimoku",
+    name: "Ichimoku Cloud",
+    short: "Ichimoku",
+    description: "Conversion and base lines, the two leading spans that form the cloud, and the lagging line. The cloud is drawn up to the last bar, not ahead of it.",
+    placement: "overlay",
+    params: [
+      { key: "conversion", label: "Conversion", min: 2, max: 100, default: 9 },
+      { key: "base", label: "Base", min: 2, max: 200, default: 26 },
+      { key: "span", label: "Leading span B", min: 2, max: 400, default: 52 },
+      { key: "shift", label: "Displacement", min: 1, max: 100, default: 26 },
+    ],
+    multiple: false,
+  },
+  vwap: {
+    kind: "vwap",
+    name: "VWAP (rolling)",
+    short: "VWAP",
+    description: "Volume-weighted average price over the last N bars: the average price paid, counting busy bars more.",
+    placement: "overlay",
+    params: [length(20)],
+    multiple: true,
+  },
+  psar: {
+    kind: "psar",
+    name: "Parabolic SAR",
+    short: "SAR",
+    description: "Dots that trail price and speed up as the trend runs. Dots under price: uptrend. Dots above: downtrend.",
+    placement: "overlay",
+    params: [
+      { key: "step", label: "Step", min: 0.01, max: 0.2, step: 0.01, default: 0.02 },
+      { key: "max", label: "Maximum", min: 0.05, max: 1, step: 0.01, default: 0.2 },
+    ],
+    multiple: false,
+  },
+  stoch: {
+    kind: "stoch",
+    name: "Stochastic",
+    short: "Stoch",
+    description: "Where the close sits in the recent high-low range, 0 to 100. Above 80 is overbought, below 20 oversold.",
+    placement: "pane",
+    params: [length(14), { key: "k", label: "%K smoothing", min: 1, max: 20, default: 3 }, { key: "d", label: "%D smoothing", min: 1, max: 20, default: 3 }],
+    multiple: true,
+  },
+  wavetrend: {
+    kind: "wavetrend",
+    name: "WaveTrend",
+    short: "WT",
+    description: "Momentum oscillator built from the distance between price and its average. Above 60 is stretched up, below -60 stretched down; watch the two lines cross.",
+    placement: "pane",
+    params: [
+      { key: "channel", label: "Channel length", min: 2, max: 100, default: 10 },
+      { key: "average", label: "Average length", min: 2, max: 100, default: 21 },
+    ],
+    multiple: false,
+  },
+  tsi: {
+    kind: "tsi",
+    name: "True Strength Index",
+    short: "TSI",
+    description: "Twice-smoothed momentum from -100 to 100, with a signal line. Above zero the trend is up.",
+    placement: "pane",
+    params: [
+      { key: "long", label: "Long length", min: 2, max: 100, default: 25 },
+      { key: "short", label: "Short length", min: 2, max: 100, default: 13 },
+      { key: "signal", label: "Signal", min: 2, max: 100, default: 13 },
+    ],
+    multiple: false,
+  },
 };
 
 /** Colours handed out to new studies, in order. */
@@ -152,6 +234,7 @@ export function studyTitle(s: Study): string {
   if (s.kind === "volume") return "Vol";
   if (s.kind === "structure") return `Structure ${s.params.length}`;
   if (s.kind === "vrvp") return `VPVR ${s.params.rows}`;
+  if (s.kind === "ichimoku") return `Ichimoku ${s.params.conversion}, ${s.params.base}, ${s.params.span}`;
   if (s.kind === "cdc") return `CDC ${s.params.fast}, ${s.params.slow}`;
   return `${def.short} ${def.params.map((p) => s.params[p.key]).join(", ")}`;
 }
@@ -160,7 +243,7 @@ export interface Plot {
   key: string;
   label: string;
   color: string;
-  style: "line" | "histogram" | "dashed";
+  style: "line" | "histogram" | "dashed" | "dots";
   values: Series;
   /** Per-bar colours for histograms, or per-point colours for lines. */
   colors?: (string | null)[];
@@ -249,6 +332,41 @@ export function computeStudy(study: Study, candles: Candle[]): StudyOutput {
             : { index: sg.index, position: "above" as const, color: CDC_ZONE_COLOR.red, text: "Sell", shape: "arrowDown" as const },
         ),
       };
+    }
+    case "supertrend": {
+      const r = supertrend(candles, p.length, p.mult);
+      return { study, plots: [{ key: "v", label: "Supertrend", color: c, style: "line", values: r.line, colors: r.up.map((u) => (u === null ? null : u ? UP : DOWN)) }] };
+    }
+    case "ichimoku": {
+      const r = ichimoku(candles, p.conversion, p.base, p.span, p.shift);
+      return {
+        study,
+        plots: [
+          { key: "tenkan", label: "Conversion", color: "#38bdf8", style: "line", values: r.tenkan },
+          { key: "kijun", label: "Base", color: "#f472b6", style: "line", values: r.kijun },
+          { key: "spanA", label: "Span A", color: UP, style: "line", values: r.spanA },
+          { key: "spanB", label: "Span B", color: DOWN, style: "line", values: r.spanB },
+          { key: "chikou", label: "Lagging", color: c, style: "dashed", values: r.chikou },
+        ],
+      };
+    }
+    case "vwap":
+      return { study, plots: [{ key: "v", label: "VWAP", color: c, style: "line", values: rollingVwap(candles, p.length) }] };
+    case "psar": {
+      const r = parabolicSar(candles, p.step, Math.max(p.max, p.step));
+      return { study, plots: [{ key: "v", label: "SAR", color: c, style: "dots", values: r.sar, colors: r.up.map((u) => (u === null ? null : u ? UP : DOWN)) }] };
+    }
+    case "stoch": {
+      const r = stochastic(candles, p.length, p.k, p.d);
+      return { study, plots: [{ key: "k", label: "%K", color: c, style: "line", values: r.k }, { key: "d", label: "%D", color: "#fbbf24", style: "line", values: r.d }], guides: [80, 20] };
+    }
+    case "wavetrend": {
+      const r = waveTrend(candles, p.channel, p.average);
+      return { study, plots: [{ key: "wt1", label: "WT1", color: c, style: "line", values: r.wt1 }, { key: "wt2", label: "WT2", color: "#fbbf24", style: "dashed", values: r.wt2 }], guides: [60, 0, -60] };
+    }
+    case "tsi": {
+      const r = tsi(closes, p.long, p.short, p.signal);
+      return { study, plots: [{ key: "tsi", label: "TSI", color: c, style: "line", values: r.tsi }, { key: "signal", label: "Signal", color: "#fbbf24", style: "line", values: r.signal }], guides: [0] };
     }
     default:
       return { study, plots: [] };

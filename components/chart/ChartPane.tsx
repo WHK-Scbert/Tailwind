@@ -244,7 +244,7 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
         if (plot.style === "histogram") {
           s = add(chart.addSeries(HistogramSeries, { ...quiet, ...scaleId, color: plot.color, priceFormat: isVolume ? { type: "volume" } : { type: "price", precision: 2, minMove: 0.01 } }, pane));
         } else {
-          s = add(chart.addSeries(LineSeries, { ...quiet, ...scaleId, color: plot.color, lineWidth: 1, lineStyle: plot.style === "dashed" ? LineStyle.Dashed : LineStyle.Solid, lastValueVisible: own }, pane));
+          s = add(chart.addSeries(LineSeries, { ...quiet, ...scaleId, color: plot.color, lineWidth: 1, lineStyle: plot.style === "dashed" ? LineStyle.Dashed : LineStyle.Solid, lastValueVisible: own, ...(plot.style === "dots" ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.5 } : {}) }, pane));
         }
         s.setData(points(plot.values, plot.colors));
         first ??= plot.style === "line" ? s : null;
