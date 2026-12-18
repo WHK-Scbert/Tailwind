@@ -16,8 +16,8 @@ export function clip(s: string, n: number): string {
 
 // The structured-output API cannot enforce lengths: the SDK passes them to Claude only as a
 // hint in the schema description. So a slightly long answer is trimmed instead of rejected.
-const text = (n: number) => z.string().describe(`At most ${n} characters.`).overwrite((s) => clip(s, n));
-const list = <T extends z.ZodType>(item: T, n: number) =>
+export const text = (n: number) => z.string().describe(`At most ${n} characters.`).overwrite((s) => clip(s, n));
+export const list = <T extends z.ZodType>(item: T, n: number) =>
   z
     .array(item)
     .describe(`At most ${n} items.`)

@@ -5,7 +5,11 @@ import { AnalysisPanel } from "@/components/AnalysisPanel";
 import { ChatPanel } from "@/components/ChatPanel";
 import { ConfidenceDot } from "@/components/ConfidenceDot";
 import { EarningsBars, EarningsTable } from "@/components/EarningsBars";
+import { DcfPanel } from "@/components/DcfPanel";
+import { EarningsCallPanel } from "@/components/EarningsCallPanel";
+import { FinancialsPanel } from "@/components/FinancialsPanel";
 import { FundamentalsPanel } from "@/components/FundamentalsPanel";
+import { InsidersPanel } from "@/components/InsidersPanel";
 import { IndicatorTable } from "@/components/IndicatorTable";
 import { NewsList } from "@/components/NewsList";
 import { PriceChart } from "@/components/PriceChart";
@@ -145,7 +149,14 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
             ) : (
               <IndicatorTable reads={tech.reads} score={tech.score} support={tech.snapshot.support} resistance={tech.snapshot.resistance} />
             ),
-          Fundamentals: <FundamentalsPanel ticker={stock.ticker} />,
+          Fundamentals: (
+            <div className="space-y-4">
+              <FundamentalsPanel ticker={stock.ticker} />
+              <InsidersPanel ticker={stock.ticker} />
+            </div>
+          ),
+          Financials: <FinancialsPanel ticker={stock.ticker} />,
+          Valuation: <DcfPanel ticker={stock.ticker} />,
           Earnings: (
             <div className="space-y-4">
               <dl className="grid gap-3 sm:grid-cols-3">
@@ -192,6 +203,7 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
               ) : (
                 <EmptyState title="No earnings history stored" />
               )}
+              <EarningsCallPanel ticker={stock.ticker} claudeConfigured={configured} />
             </div>
           ),
           News: <NewsList items={news} />,

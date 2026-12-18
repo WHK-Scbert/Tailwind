@@ -146,3 +146,24 @@ export interface Fundamentals {
     breakdown: { strongBuy: number; buy: number; hold: number; sell: number; strongSell: number } | null;
   };
 }
+
+/** One insider trade (officers, directors, large holders), from company filings. */
+export interface InsiderTrade {
+  date: string; // YYYY-MM-DD
+  name: string;
+  relation: string;
+  /** "buy", "sell", or "other" (grants, gifts, option exercises, tax withholding). */
+  kind: "buy" | "sell" | "other";
+  shares: number | null;
+  value: number | null;
+  text: string;
+}
+
+export interface InsiderActivity {
+  ticker: string;
+  source: "yahoo" | "sample";
+  fetchedAt: string;
+  trades: InsiderTrade[];
+  /** Net open-market activity over the last six months, as the source reports it. */
+  sixMonths: { buyShares: number | null; sellShares: number | null; netShares: number | null; buyCount: number | null; sellCount: number | null } | null;
+}

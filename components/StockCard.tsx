@@ -8,7 +8,7 @@ import { Sparkline } from "./Sparkline";
 import { StaleTag } from "./StaleTag";
 
 export function StockCard({ item, now }: { item: PortfolioItem; now: number }) {
-  const { stock, quote, score, spark, isStale } = item;
+  const { stock, quote, score, spark, isStale, vs200Pct } = item;
   const hue = score ? scoreHue(score.outlook) : "var(--text-3)";
   return (
     <article className="card card-hover relative flex h-full flex-col overflow-hidden p-5">
@@ -33,6 +33,17 @@ export function StockCard({ item, now }: { item: PortfolioItem; now: number }) {
           {pctText(quote?.changePct)}
         </span>
       </div>
+      {vs200Pct !== null && (
+        <p className="relative mt-2">
+          <span
+            className="pill"
+            style={{ "--tone": vs200Pct >= 0 ? "var(--pos-mid)" : "var(--neg-mid)" } as React.CSSProperties}
+            title="Price compared with its average over the last 200 trading days. Above means a long-term uptrend, below a downtrend."
+          >
+            <span className="num">{Math.abs(vs200Pct).toFixed(1)}%</span> {vs200Pct >= 0 ? "above" : "below"} 200-day avg
+          </span>
+        </p>
+      )}
       <div className="relative -mx-5 mt-2">
         <Sparkline values={spark} label={`${stock.ticker} 30-day price trend`} />
       </div>

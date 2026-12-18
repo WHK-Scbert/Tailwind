@@ -4,7 +4,7 @@
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { BadRequestError } from "./errors";
-import { analyses, candles, earnings, earningsCalendar, newsItems, quotes, stockExposures, stockScores, stocks } from "./db/schema";
+import { analyses, candles, earnings, earningsCalendar, holdings, newsItems, priceAlerts, quotes, stockExposures, stockScores, stocks } from "./db/schema";
 import { getProvider } from "./data/composite";
 import { getStockByTicker, ingestTicker, refreshProfile, type IngestReport } from "./data/cache";
 import { proposeExposures, type ProposedExposure } from "./ai/jobs/exposures";
@@ -87,7 +87,7 @@ export async function removeStock(ticker: string): Promise<boolean> {
   if (!s) return false;
   const db = await getDb();
   await db.transaction(async (tx) => {
-    for (const t of [stockExposures, quotes, candles, earnings, earningsCalendar, stockScores, analyses] as const) {
+    for (const t of [stockExposures, quotes, candles, earnings, earningsCalendar, stockScores, analyses, holdings, priceAlerts] as const) {
       await tx.delete(t).where(eq(t.stockId, s.id));
     }
     await tx.delete(newsItems).where(eq(newsItems.stockId, s.id));

@@ -149,6 +149,8 @@ export interface PortfolioItem {
   stock: StockRow;
   quote: { price: number; changePct: number; fetchedAt: string } | null;
   spark: number[];
+  /** Percent above (+) or below (-) the 200-day average price. Null with under 200 days stored. */
+  vs200Pct: number | null;
   score: ScoreRow | null;
   isStale: boolean;
 }
@@ -169,7 +171,8 @@ export async function listStocks(): Promise<StockRow[]> {
 export async function portfolio(): Promise<PortfolioItem[]> {
   const db = await getDb();
   const list = await listStocks();
-  const since = new Date(Date.now() - 45 * 86400_000).toISOString().slice(0, 10);
+  // About 210 trading days: enough for the 200-day average on each card.
+  const since = new Date(Date.now() - 310 * 86400_000).toISOString().slice(0, 10);
   return Promise.all(
     list.map(async (stock) => {
       const [[q], closes, score] = await Promise.all([
@@ -185,11 +188,20 @@ export async function portfolio(): Promise<PortfolioItem[]> {
         stock,
         quote: q ? { price: q.price, changePct: q.changePct, fetchedAt: q.fetchedAt } : null,
         spark: closes.slice(-30).map((r) => r.close),
+        vs200Pct: vs200(closes.map((r) => r.close), q?.price),
         score,
         isStale: isScoreStale(score),
       };
     }),
   );
+}
+
+/** Latest price against the average of the last 200 closes, in percent. */
+export function vs200(closes: number[], price?: number | null): number | null {
+  if (closes.length < 200) return null;
+  const avg = closes.slice(-200).reduce((a, b) => a + b, 0) / 200;
+  const p = price ?? closes[closes.length - 1];
+  return avg > 0 ? (p / avg - 1) * 100 : null;
 }
 
 export async function lastDataUpdate(): Promise<string | null> {

@@ -48,7 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <span className="brand-text">Tailwind</span>
               </span>
             </Link>
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <MarketStatus />
               <NavLinks />
             </div>

@@ -50,3 +50,18 @@ export function scoreHue(score: number): string {
   if (score >= -3) return "var(--neg-mid)";
   return "var(--neg-mid)";
 }
+
+/** Large amount in short form: 4.78T, 12.3B, 950M. No currency sign. */
+export function compactNumber(n: number, digits = 2): string {
+  const a = Math.abs(n);
+  const [div, unit] = a >= 1e12 ? [1e12, "T"] : a >= 1e9 ? [1e9, "B"] : a >= 1e6 ? [1e6, "M"] : a >= 1e3 ? [1e3, "K"] : [1, ""];
+  return `${n < 0 ? "-" : ""}${(a / div).toFixed(a >= 1e3 ? digits : a >= 10 ? 0 : 2)}${unit}`;
+}
+
+/** Money in short form: $4.78T, or "4.78T EUR" for other currencies. */
+export function compactMoney(n: number | null | undefined, currency: string | null = "USD"): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return "n/a";
+  const body = compactNumber(Math.abs(n));
+  const sign = n < 0 ? "-" : "";
+  return !currency || currency === "USD" ? `${sign}$${body}` : `${sign}${body} ${currency}`;
+}

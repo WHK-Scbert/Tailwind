@@ -3,7 +3,7 @@
 // https://platform.claude.com/docs/en/about-claude/pricing before relying on the cost figures.
 import type Anthropic from "@anthropic-ai/sdk";
 
-export type JobName = "market_brief" | "stock_card" | "deep_analysis" | "exposures" | "strategy";
+export type JobName = "market_brief" | "stock_card" | "deep_analysis" | "exposures" | "strategy" | "earnings_call" | "portfolio_review";
 
 export const MODELS = {
   opus: "claude-opus-5-5",
@@ -32,6 +32,9 @@ export const JOBS: Record<JobName, JobConfig> = {
   exposures: { model: MODELS.haiku, maxTokens: 1500, effort: "low", thinking: { type: "disabled" } },
   // Backtest strategies: turning loose trading rules into an exact formula, and spotting what the
   // user left out, benefits from thinking. Opus 5.5 cannot switch thinking off anyway.
+  // Reads the latest earnings report and call coverage through web search, then summarises it.
+  earnings_call: { model: MODELS.sonnet, maxTokens: 6000, effort: "medium", thinking: { type: "between_tools" } },
+  portfolio_review: { model: MODELS.sonnet, maxTokens: 3500, effort: "medium", thinking: { type: "between_tools" } },
   strategy: { model: MODELS.opus, maxTokens: 16000, effort: "medium", thinking: { type: "adaptive" } },
 };
 

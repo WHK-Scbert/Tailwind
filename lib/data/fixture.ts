@@ -1,7 +1,8 @@
 // Offline sample provider (MARKET_DATA_PROVIDER=fixture). Deterministic synthetic
 // data so the app, tests and demo run with no keys and no network. Every headline
 // says it is sample data so it is never mistaken for real news.
-import type { Candle, CompanyProfile, EarningsDate, EarningsQuarter, Fundamentals, NewsItem, Quote, SymbolMatch } from "../types";
+import type { Candle, CompanyProfile, EarningsDate, EarningsQuarter, Fundamentals, InsiderActivity, NewsItem, Quote, SymbolMatch } from "../types";
+import { EMPTY_PERIOD, type FinPeriod, type Financials } from "../financials/types";
 import { ProviderError, ymd, type MarketDataProvider } from "./provider";
 
 const KNOWN: Record<string, { name: string; sector: string; base: number; drift: number }> = {
@@ -279,5 +280,89 @@ export function fixtureFundamentals(ticker: string): Fundamentals {
       targetLow: Math.round(targetMean * 0.75 * 100) / 100,
       breakdown: { strongBuy, buy, hold, sell, strongSell },
     },
+  };
+}
+
+/** Made-up financial history: 20 fiscal years and 20 quarters, the same for a ticker every time. */
+export function fixtureFinancials(ticker: string): Financials {
+  const r = rng(hash(`${ticker}-financials`));
+  const thisYear = new Date().getUTCFullYear();
+  const growth = 0.04 + r() * 0.14;
+  const margin = 0.08 + r() * 0.2;
+  const shares0 = (0.5 + r() * 6) * 1e9;
+  const rev0 = (2 + r() * 30) * 1e9;
+  const period = (end: string, label: string, t: number, scale: number): FinPeriod => {
+    const wobble = 1 + (r() - 0.5) * 0.12;
+    const revenue = Math.round(rev0 * Math.pow(1 + growth, t) * wobble * scale);
+    const netIncome = Math.round(revenue * margin * (1 + (r() - 0.5) * 0.3));
+    const operatingIncome = Math.round(netIncome * 1.25);
+    const shares = Math.round(shares0 * Math.pow(0.985, t));
+    const cfo = Math.round(netIncome * 1.2);
+    const capex = Math.round(revenue * 0.05);
+    return {
+      ...EMPTY_PERIOD,
+      end,
+      label,
+      revenue,
+      grossProfit: Math.round(revenue * (margin + 0.3)),
+      operatingIncome,
+      netIncome,
+      ebitda: Math.round(operatingIncome + revenue * 0.04),
+      eps: Math.round((netIncome / (shares * scale)) * scale * 100) / 100,
+      cfo,
+      capex,
+      fcf: cfo - capex,
+      shares,
+      sbc: Math.round(revenue * 0.02),
+      cash: Math.round(rev0 * Math.pow(1 + growth, t) * 0.3),
+      debt: Math.round(rev0 * Math.pow(1 + growth, t) * 0.25),
+      equity: Math.round(rev0 * Math.pow(1 + growth, t) * 0.6),
+      dividendsPerShare: Math.round(0.4 * Math.pow(1.07, t) * scale * 100) / 100,
+    };
+  };
+  const annual: FinPeriod[] = [];
+  for (let i = 19; i >= 0; i--) annual.push(period(`${thisYear - 1 - i}-12-31`, `FY${thisYear - 1 - i}`, 19 - i, 1));
+  const quarterly: FinPeriod[] = [];
+  const ENDS = ["03-31", "06-30", "09-30", "12-31"];
+  for (let i = 19; i >= 0; i--) {
+    const q = 3 - (i % 4);
+    const year = thisYear - 1 - Math.floor(i / 4);
+    quarterly.push(period(`${year}-${ENDS[q]}`, `Q${q + 1} ${year}`, 19 - i / 4, 0.25));
+  }
+  return { ticker, source: "sample", entityName: meta(ticker).name, currency: "USD", fetchedAt: `${ymd(new Date())}T00:00:00.000Z`, annual, quarterly, splitAdjusted: true };
+}
+
+export function fixtureInsiders(ticker: string): InsiderActivity {
+  const r = rng(hash(`${ticker}-insiders`));
+  const people: [string, string][] = [
+    ["Sample, Alex", "Chief Executive Officer"],
+    ["Example, Jordan", "Chief Financial Officer"],
+    ["Placeholder, Sam", "Director"],
+    ["Demo, Taylor", "General Counsel"],
+  ];
+  const price = meta(ticker).base;
+  const trades = Array.from({ length: 8 }, (_, i) => {
+    const [name, relation] = people[Math.floor(r() * people.length)];
+    const sell = r() < 0.7;
+    const shares = Math.round(1000 + r() * 40000);
+    return {
+      date: ymd(new Date(Date.now() - (12 + i * 19) * 86400_000)),
+      name,
+      relation,
+      kind: sell ? ("sell" as const) : ("buy" as const),
+      shares,
+      value: Math.round(shares * price),
+      text: `${sell ? "Sale" : "Purchase"} at price ${price.toFixed(2)} per share (sample).`,
+    };
+  });
+  const buy = trades.filter((t) => t.kind === "buy");
+  const sellT = trades.filter((t) => t.kind === "sell");
+  const sum = (a: typeof trades) => a.reduce((s, t) => s + (t.shares ?? 0), 0);
+  return {
+    ticker,
+    source: "sample",
+    fetchedAt: `${ymd(new Date())}T00:00:00.000Z`,
+    trades,
+    sixMonths: { buyShares: sum(buy), sellShares: sum(sellT), netShares: sum(buy) - sum(sellT), buyCount: buy.length, sellCount: sellT.length },
   };
 }

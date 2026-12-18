@@ -180,3 +180,39 @@ export const teamDocs = pgTable(
   },
   (t) => [primaryKey({ columns: [t.kind, t.id] })],
 );
+
+// added: fetched or generated documents kept between requests (SEC financial history,
+// earnings call summaries, portfolio reviews). One JSON document per (kind, key).
+export const docCache = pgTable(
+  "doc_cache",
+  {
+    kind: text("kind").notNull(),
+    key: text("key").notNull(),
+    docJson: text("doc_json").notNull(),
+    fetchedAt: text("fetched_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.key] })],
+);
+
+// added: how many shares of a portfolio stock the user holds, and at what average cost.
+export const holdings = pgTable("holdings", {
+  stockId: integer("stock_id").primaryKey(),
+  shares: doublePrecision("shares").notNull(),
+  avgCost: doublePrecision("avg_cost"),
+  updatedAt: text("updated_at").notNull(),
+});
+
+// added: price alerts. triggered_at is set the first time the stored quote is seen past the level.
+export const priceAlerts = pgTable(
+  "price_alerts",
+  {
+    id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
+    stockId: integer("stock_id").notNull(),
+    direction: text("direction").notNull(), // "above" | "below"
+    price: doublePrecision("price").notNull(),
+    note: text("note"),
+    createdAt: text("created_at").notNull(),
+    triggeredAt: text("triggered_at"),
+  },
+  (t) => [index("alerts_stock_idx").on(t.stockId)],
+);

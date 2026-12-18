@@ -3,7 +3,7 @@
 // can change or rate limit without notice; every call is wrapped so failures surface as
 // ProviderError and the rest of the app keeps showing what is already stored in the database.
 import YahooFinance from "yahoo-finance2";
-import type { Candle, CompanyProfile, EarningsDate, EarningsQuarter, Fundamentals, NewsItem, Quote, SymbolMatch } from "../types";
+import type { Candle, CompanyProfile, EarningsDate, EarningsQuarter, Fundamentals, InsiderActivity, InsiderTrade, NewsItem, Quote, SymbolMatch } from "../types";
 import { ProviderError, RateLimitedError, ymd, type MarketDataProvider } from "./provider";
 
 const NAME = "yahoo";
@@ -319,4 +319,47 @@ export function mapFundamentals(ticker: string, s: Any, fetchedAt = new Date().t
 export async function getFundamentals(ticker: string): Promise<Fundamentals> {
   const s: Any = await call(`fundamentals ${ticker}`, (y) => y.quoteSummary(ticker, { modules: [...FUNDAMENTAL_MODULES] }, LOOSE));
   return mapFundamentals(ticker, s);
+}
+
+/** Stock splits since 1985, oldest first. `ratio` is new shares per old share. */
+export async function getSplits(ticker: string): Promise<{ date: string; ratio: number }[]> {
+  const res: Any = await call(`splits ${ticker}`, (y) => y.chart(ticker, { period1: new Date("1985-01-01"), interval: "3mo", events: "split" }, LOOSE));
+  const raw = res?.events?.splits;
+  const list: Any[] = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? Object.values(raw) : [];
+  const out: { date: string; ratio: number }[] = [];
+  for (const s of list) {
+    const d = toDate(s?.date);
+    const n = num(s?.numerator);
+    const den = num(s?.denominator);
+    if (d && n && den) out.push({ date: ymd(d), ratio: n / den });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Map a quoteSummary response to insider activity. Exported for tests. */
+export function mapInsiders(ticker: string, s: Any, fetchedAt = new Date().toISOString()): InsiderActivity {
+  const trades: InsiderTrade[] = [];
+  for (const t of s?.insiderTransactions?.transactions ?? []) {
+    const d = toDate(t?.startDate);
+    if (!d || !t?.filerName) continue;
+    const text = String(t.transactionText ?? "");
+    const kind = /\b(sale|sold)\b/i.test(text) ? "sell" : /\b(purchase|bought|buy)\b/i.test(text) ? "buy" : "other";
+    trades.push({ date: ymd(d), name: String(t.filerName), relation: String(t.filerRelation ?? ""), kind, shares: num(t.shares), value: num(t.value), text });
+  }
+  trades.sort((a, b) => b.date.localeCompare(a.date));
+  const n = s?.netSharePurchaseActivity;
+  return {
+    ticker,
+    source: "yahoo",
+    fetchedAt,
+    trades: trades.slice(0, 40),
+    sixMonths: n
+      ? { buyShares: num(n.buyInfoShares), sellShares: num(n.sellInfoShares), netShares: num(n.netInfoShares), buyCount: num(n.buyInfoCount), sellCount: num(n.sellInfoCount) }
+      : null,
+  };
+}
+
+export async function getInsiders(ticker: string): Promise<InsiderActivity> {
+  const s: Any = await call(`insiders ${ticker}`, (y) => y.quoteSummary(ticker, { modules: ["insiderTransactions", "netSharePurchaseActivity"] }, LOOSE));
+  return mapInsiders(ticker, s);
 }

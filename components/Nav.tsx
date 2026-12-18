@@ -6,6 +6,8 @@ import { isMarketOpen } from "@/lib/market/hours";
 
 const LINKS = [
   { href: "/", label: "Portfolio", match: (p: string) => p === "/" || p.startsWith("/stock") },
+  { href: "/holdings", label: "Holdings", match: (p: string) => p.startsWith("/holdings") },
+  { href: "/radar", label: "Radar", match: (p: string) => p.startsWith("/radar") },
   { href: "/chart", label: "Chart", match: (p: string) => p.startsWith("/chart") },
   { href: "/team", label: "Agent team", match: (p: string) => p.startsWith("/team") },
   { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings") },
@@ -14,7 +16,7 @@ const LINKS = [
 export function NavLinks() {
   const path = usePathname() ?? "/";
   return (
-    <div className="flex items-center gap-1 text-sm">
+    <div className="flex min-w-0 items-center gap-1 overflow-x-auto text-sm [scrollbar-width:none]">
       {LINKS.map((l) => {
         const on = l.match(path);
         return (

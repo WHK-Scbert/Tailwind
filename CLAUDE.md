@@ -22,3 +22,6 @@ The design spec is the source of truth for behaviour. README.md lists where the 
 - Models, per-job settings and prices are in `lib/ai/models.ts`. When you change a prompt, bump `PROMPT_VERSION` so cached results are recomputed.
 - Scores are integers from −5 to +5. Round half away from zero (`lib/scoring/util.ts`).
 - Schema changes go in `lib/db/schema.ts` and in the hand-written DDL in `lib/db/migrate.ts`. Keep the two in step.
+- Financial history comes from SEC filings (`lib/financials/edgar.ts`) and is cached in `doc_cache` (`lib/data/docCache.ts`), which also stores the earnings call summary and portfolio review. Use `data.sec.gov` and `efts.sec.gov` only: `www.sec.gov` refuses a generic User-Agent. Never put a person's name or email in the User-Agent in code.
+- The Radar page (`lib/radar.ts`) follows the landing page rule: database only, no provider or Claude calls.
+- `lib/financials/types.ts`, `lib/insights/types.ts`, `lib/valuation/dcf.ts` and `lib/dips.ts` are shared with client components, so they must not import server code.

@@ -138,6 +138,28 @@ The **Chart** page (`/chart/[ticker]`, also in the top navigation) gives the cha
 
 Drawings (per ticker) and the layout are saved in the browser's localStorage, so they stay on the device you drew them on. Price history is daily, so there are no intraday timeframes.
 
+## Research tools
+
+Beyond the daily scores, each stock and the portfolio as a whole have tools for longer-term analysis.
+
+| Where | What it shows | Data from |
+| --- | --- | --- |
+| Stock page, **Financials** tab | Up to 20 years of revenue, net income, EBITDA, free cash flow, EPS, margins, share count, cash and debt, dividends, stock-based pay and return on equity, yearly or quarterly, with 5 and 10 year growth rates | SEC filings (`data.sec.gov`, free, no key), stored for a day in `doc_cache` |
+| Stock page, **Valuation** tab | Discounted cash flow calculator on free cash flow or earnings per share. Prefilled from the filings; every assumption is editable. Runs in the browser (`lib/valuation/dcf.ts`) | Financials above |
+| Stock page, **Fundamentals** tab | Insider trades and six-month buy and sell totals | Yahoo Finance |
+| Stock page, **Earnings** tab | Earnings call summary by Claude: themes, guidance changes, tone, company KPIs, sources. Runs only when you ask; stored in `doc_cache` | Claude with web search |
+| **Radar** page | Dip Finder (fall from 52-week high, 200-day and 50-day averages, RSI), earnings calendar with beat and miss record, price alerts | Database only |
+| **Holdings** page | Shares and cost per stock, value, gain, sector mix, estimated dividend income, and a portfolio review by Claude | Database, Yahoo dividend yields, Claude |
+| Portfolio cards | Price above or below its 200-day average | Database only |
+
+Notes:
+
+- SEC data covers companies that file with the SEC in XBRL (US listings, roughly 2009 onwards). Others show "no financial history". Companies label items differently, so a single chart can be empty for one company.
+- Per-share figures and share counts are adjusted for stock splits using Yahoo's split history.
+- The SEC asks automated clients to identify themselves. The app sends a generic User-Agent; set `SEC_USER_AGENT` in `.env.local` to send your own (for example an app name and contact address) if requests are refused.
+- Price alerts are checked against the latest stored price when they are listed. They show on the Radar page; nothing is emailed or pushed.
+- The portfolio review describes concentration and risks. It is told not to give buy or sell recommendations.
+
 ## How it maps to the spec
 
 - **Pages (3):** landing page with market brief, factor chips and portfolio grid; stock detail page with Analysis, Chart, Technicals, Fundamentals, Earnings, News and Ask Claude tabs; add-stock modal with editable exposures; Settings with factors, weights, budget, schedules and the usage panel.
