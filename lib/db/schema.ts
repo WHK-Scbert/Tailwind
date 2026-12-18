@@ -1,10 +1,12 @@
-// Drizzle schema for the SQLite database (spec section 7).
+// Drizzle schema for the Postgres database (spec section 7). Neon in production, PGlite locally.
 // A few columns were added beyond the spec, each marked "added":
 // they hold evidence links and stale markers the acceptance checks need.
-import { sqliteTable, text, integer, real, primaryKey, index } from "drizzle-orm/sqlite-core";
+import { pgTable, text, integer, doublePrecision, boolean, primaryKey, index } from "drizzle-orm/pg-core";
 
-export const stocks = sqliteTable("stocks", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+// Timestamps are ISO-8601 strings in TEXT columns, so they sort and compare as text.
+
+export const stocks = pgTable("stocks", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
   ticker: text("ticker").notNull().unique(),
   name: text("name").notNull(),
   exchange: text("exchange"),
@@ -15,51 +17,51 @@ export const stocks = sqliteTable("stocks", {
   profileFetchedAt: text("profile_fetched_at"), // added: weekly profile refresh
 });
 
-export const factors = sqliteTable("factors", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const factors = pgTable("factors", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
   name: text("name").notNull().unique(),
   description: text("description"),
-  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  active: boolean("active").notNull().default(true),
 });
 
-export const stockExposures = sqliteTable(
+export const stockExposures = pgTable(
   "stock_exposures",
   {
     stockId: integer("stock_id").notNull(),
     factorId: integer("factor_id").notNull(),
-    weight: real("weight").notNull(),
+    weight: doublePrecision("weight").notNull(),
     reason: text("reason"),
   },
   (t) => [primaryKey({ columns: [t.stockId, t.factorId] })],
 );
 
-export const quotes = sqliteTable(
+export const quotes = pgTable(
   "quotes",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
     stockId: integer("stock_id").notNull(),
-    price: real("price").notNull(),
-    changePct: real("change_pct").notNull(),
+    price: doublePrecision("price").notNull(),
+    changePct: doublePrecision("change_pct").notNull(),
     fetchedAt: text("fetched_at").notNull(),
   },
   (t) => [index("quotes_stock_idx").on(t.stockId, t.fetchedAt)],
 );
 
-export const candles = sqliteTable(
+export const candles = pgTable(
   "candles",
   {
     stockId: integer("stock_id").notNull(),
     date: text("date").notNull(),
-    open: real("open").notNull(),
-    high: real("high").notNull(),
-    low: real("low").notNull(),
-    close: real("close").notNull(),
-    volume: real("volume").notNull(),
+    open: doublePrecision("open").notNull(),
+    high: doublePrecision("high").notNull(),
+    low: doublePrecision("low").notNull(),
+    close: doublePrecision("close").notNull(),
+    volume: doublePrecision("volume").notNull(),
   },
   (t) => [primaryKey({ columns: [t.stockId, t.date] })],
 );
 
-export const newsItems = sqliteTable(
+export const newsItems = pgTable(
   "news_items",
   {
     id: text("id").primaryKey(),
@@ -75,28 +77,28 @@ export const newsItems = sqliteTable(
   (t) => [index("news_stock_idx").on(t.stockId, t.publishedAt)],
 );
 
-export const earnings = sqliteTable(
+export const earnings = pgTable(
   "earnings",
   {
     stockId: integer("stock_id").notNull(),
     period: text("period").notNull(),
-    epsActual: real("eps_actual"),
-    epsEstimate: real("eps_estimate"),
-    revenueActual: real("revenue_actual"),
-    revenueEstimate: real("revenue_estimate"),
+    epsActual: doublePrecision("eps_actual"),
+    epsEstimate: doublePrecision("eps_estimate"),
+    revenueActual: doublePrecision("revenue_actual"),
+    revenueEstimate: doublePrecision("revenue_estimate"),
     reportDate: text("report_date"),
   },
   (t) => [primaryKey({ columns: [t.stockId, t.period] })],
 );
 
-export const earningsCalendar = sqliteTable("earnings_calendar", {
+export const earningsCalendar = pgTable("earnings_calendar", {
   stockId: integer("stock_id").primaryKey(),
   nextReportDate: text("next_report_date"),
   fetchedAt: text("fetched_at"), // added
 });
 
-export const marketBriefs = sqliteTable("market_briefs", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const marketBriefs = pgTable("market_briefs", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
   date: text("date").notNull(),
   runAt: text("run_at").notNull(),
   summary: text("summary").notNull(),
@@ -105,8 +107,8 @@ export const marketBriefs = sqliteTable("market_briefs", {
   inputHash: text("input_hash").notNull(),
 });
 
-export const factorScores = sqliteTable("factor_scores", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const factorScores = pgTable("factor_scores", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
   briefId: integer("brief_id").notNull(),
   factorId: integer("factor_id").notNull(),
   score: integer("score").notNull(),
@@ -116,10 +118,10 @@ export const factorScores = sqliteTable("factor_scores", {
   changeVsYesterday: integer("change_vs_yesterday"), // added (spec 4.2)
 });
 
-export const stockScores = sqliteTable(
+export const stockScores = pgTable(
   "stock_scores",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
     stockId: integer("stock_id").notNull(),
     runAt: text("run_at").notNull(),
     outlook: integer("outlook").notNull(),
@@ -138,8 +140,8 @@ export const stockScores = sqliteTable(
   (t) => [index("scores_stock_idx").on(t.stockId, t.runAt)],
 );
 
-export const analyses = sqliteTable("analyses", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const analyses = pgTable("analyses", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
   stockId: integer("stock_id").notNull(),
   runAt: text("run_at").notNull(),
   contentJson: text("content_json").notNull(),
@@ -148,20 +150,33 @@ export const analyses = sqliteTable("analyses", {
   inputHash: text("input_hash"), // added
 });
 
-export const aiUsage = sqliteTable("ai_usage", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const aiUsage = pgTable("ai_usage", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
   job: text("job").notNull(),
   model: text("model").notNull(),
   inputTokens: integer("input_tokens").notNull().default(0),
   outputTokens: integer("output_tokens").notNull().default(0),
   cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
   cacheWriteTokens: integer("cache_write_tokens").notNull().default(0), // added
-  estCostUsd: real("est_cost_usd").notNull().default(0),
+  estCostUsd: doublePrecision("est_cost_usd").notNull().default(0),
   runAt: text("run_at").notNull(),
-  batch: integer("batch", { mode: "boolean" }).notNull().default(false), // added
+  batch: boolean("batch").notNull().default(false), // added
 });
 
-export const settings = sqliteTable("settings", {
+export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   valueJson: text("value_json").notNull(),
 });
+
+// added: agent teams and their runs, so research survives a browser change.
+// One row per team or run; the document is the JSON the workspace already uses.
+export const teamDocs = pgTable(
+  "team_docs",
+  {
+    kind: text("kind").notNull(), // "team" | "run"
+    id: text("id").notNull(),
+    docJson: text("doc_json").notNull(),
+    sortAt: text("sort_at").notNull(), // team: first saved; run: started
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.id] })],
+);

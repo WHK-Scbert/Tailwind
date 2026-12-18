@@ -1,6 +1,6 @@
 // "Ask Claude" chat for one stock. Free-form conversation, so it does not go through
 // runStructured: the reply is streamed as Markdown text. It is grounded in a snapshot of
-// what the app already holds for the stock (SQLite) plus fundamentals, placed in the
+// what the app already holds for the stock (the database) plus fundamentals, placed in the
 // system prompt behind a cache breakpoint so follow-up questions reuse it.
 import Anthropic from "@anthropic-ai/sdk";
 import type { ChatMessage } from "../chatInput";
@@ -24,13 +24,13 @@ Write in GitHub-flavored Markdown and keep answers short unless asked for depth.
 
 /** Everything the app holds for one stock, as stable JSON. Returns null if the ticker is not in the portfolio. */
 export async function buildChatSnapshot(ticker: string): Promise<string | null> {
-  const v = stockView(ticker);
+  const v = await stockView(ticker);
   if (!v) return null;
   const { stock, quote, score, exposures } = v;
-  const tech = technicalsView(stock.id);
-  const earn = earningsView(stock.id);
-  const news = newsView(stock.id).slice(0, 20);
-  const analysis = analysisView(stock.id);
+  const tech = await technicalsView(stock.id);
+  const earn = await earningsView(stock.id);
+  const news = (await newsView(stock.id)).slice(0, 20);
+  const analysis = await analysisView(stock.id);
   let fundamentals: Fundamentals | null = null;
   let fundamentalsNote: string | undefined;
   try {
@@ -146,7 +146,8 @@ export function streamChatReply(opts: {
         );
         stream.on("text", (delta) => send({ t: "text", v: delta }));
         const msg = await stream.finalMessage();
-        logUsage(job, CHAT_MODEL, usageFromResponse(msg.usage));
+        // Logged before "done" so the function is still running when the row is written.
+        await logUsage(job, CHAT_MODEL, usageFromResponse(msg.usage)).catch((e) => console.warn("[chat] usage not logged:", (e as Error).message));
         if (msg.stop_reason === "refusal") {
           send({ t: "error", v: "Claude declined to answer this request. Try rephrasing the question." });
         } else if (msg.stop_reason === "max_tokens") {

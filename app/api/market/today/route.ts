@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    return NextResponse.json({ brief: latestBrief() });
+    return NextResponse.json({ brief: await latestBrief() });
   } catch (e) {
     return handleError(e);
   }

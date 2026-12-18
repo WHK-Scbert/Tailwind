@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { apiError, handleError, readJson } from "@/lib/api";
+import { apiError, handleError, isUniqueViolation, readJson } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { factors } from "@/lib/db/schema";
 import { allFactors } from "@/lib/queries";
@@ -17,28 +17,32 @@ const Body = z.discriminatedUnion("action", [
 ]);
 
 export async function GET() {
-  return NextResponse.json({ factors: allFactors() });
+  try {
+    return NextResponse.json({ factors: await allFactors() });
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 export async function POST(req: Request) {
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) return apiError("bad_request", parsed.error.issues.map((i) => i.message).join("; "), 400);
   const b = parsed.data;
-  const db = getDb();
   try {
+    const db = await getDb();
     if (b.action === "add") {
-      const clash = allFactors().find((f) => f.name.toLowerCase() === b.name.toLowerCase());
+      const clash = (await allFactors()).find((f) => f.name.toLowerCase() === b.name.toLowerCase());
       if (clash) {
-        db.update(factors).set({ active: true, description: b.description ?? clash.description }).where(eq(factors.id, clash.id)).run();
-      } else db.insert(factors).values({ name: b.name, description: b.description ?? null, active: true }).run();
+        await db.update(factors).set({ active: true, description: b.description ?? clash.description }).where(eq(factors.id, clash.id));
+      } else await db.insert(factors).values({ name: b.name, description: b.description ?? null, active: true });
     } else if (b.action === "rename") {
-      db.update(factors).set({ name: b.name, ...(b.description !== undefined ? { description: b.description } : {}) }).where(eq(factors.id, b.id)).run();
+      await db.update(factors).set({ name: b.name, ...(b.description !== undefined ? { description: b.description } : {}) }).where(eq(factors.id, b.id));
     } else {
-      db.update(factors).set({ active: b.action === "restore" }).where(eq(factors.id, b.id)).run();
+      await db.update(factors).set({ active: b.action === "restore" }).where(eq(factors.id, b.id));
     }
-    return NextResponse.json({ factors: allFactors() });
+    return NextResponse.json({ factors: await allFactors() });
   } catch (e) {
-    if (String((e as Error).message).includes("UNIQUE")) return apiError("bad_request", "A factor with that name already exists.", 409);
+    if (isUniqueViolation(e)) return apiError("bad_request", "A factor with that name already exists.", 409);
     return handleError(e);
   }
 }

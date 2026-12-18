@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    return NextResponse.json(usageSummary());
+    return NextResponse.json(await usageSummary());
   } catch (e) {
     return handleError(e);
   }

@@ -2,7 +2,7 @@
 import "./env";
 import { startScheduler, stopScheduler } from "../lib/jobs/scheduler";
 
-startScheduler();
+await startScheduler();
 console.log("Scheduler running. Press Ctrl+C to stop.");
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {

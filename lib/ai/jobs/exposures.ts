@@ -44,10 +44,10 @@ export async function proposeExposures(
   p: { ticker: string; name: string; exchange: string | null; sector: string | null; industry: string | null },
   opts: { confirm?: boolean } = {},
 ): Promise<{ exposures: ProposedExposure[]; source: "claude" | "heuristic" }> {
-  const factors = activeFactors();
+  const factors = await activeFactors();
   const names = factors.map((f) => f.name);
   if (!aiConfigured()) return { exposures: heuristicExposures(p, names), source: "heuristic" };
-  assertBudget(Boolean(opts.confirm));
+  await assertBudget(Boolean(opts.confirm));
   const res = await runStructured({
     job: "exposures",
     schema: ExposureProposal,

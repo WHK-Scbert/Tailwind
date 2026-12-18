@@ -1,4 +1,4 @@
-// Stock detail page (spec 3.2). Reads only from SQLite; the chart fetches its range from the API.
+// Stock detail page (spec 3.2). Reads only from the database; the chart fetches its range from the API.
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AnalysisPanel } from "@/components/AnalysisPanel";
@@ -26,13 +26,10 @@ export const dynamic = "force-dynamic";
 export default async function StockPage({ params }: { params: Promise<{ ticker: string }> }) {
   const { ticker: raw } = await params;
   const ticker = decodeURIComponent(raw).toUpperCase();
-  const v = stockView(ticker);
+  const v = await stockView(ticker);
   if (!v) notFound();
   const { stock, quote, score, isStale, exposures, history } = v;
-  const tech = technicalsView(stock.id);
-  const earn = earningsView(stock.id);
-  const news = newsView(stock.id);
-  const analysis = analysisView(stock.id);
+  const [tech, earn, news, analysis] = await Promise.all([technicalsView(stock.id), earningsView(stock.id), newsView(stock.id), analysisView(stock.id)]);
   const configured = aiConfigured();
 
   const hue = score ? scoreHue(score.outlook) : "var(--accent)";

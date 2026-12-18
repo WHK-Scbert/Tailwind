@@ -23,8 +23,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ ticker:
     const ctx = chartContextSchema.safeParse((body as { context?: unknown } | null)?.context);
     if (!ctx.success) throw new BadRequestError(`Invalid chart context: ${ctx.error.issues[0]?.path.join(".")} ${ctx.error.issues[0]?.message}`);
     const client = getClient(); // throws AiNotConfiguredError when no key is set
-    assertBudget(confirm);
-    const snapshot = buildChartSnapshot(stock.ticker, ctx.data);
+    await assertBudget(confirm);
+    const snapshot = await buildChartSnapshot(stock.ticker, ctx.data);
     if (snapshot === null) throw new BadRequestError(`${ticker} has no price history stored yet, so there is no chart to analyze.`);
     return streamChatReply({ client, snapshot, messages, signal: req.signal, instructions: CHART_INSTRUCTIONS, job: CHART_ANALYSIS_JOB, dataTag: "chart_data" });
   } catch (e) {

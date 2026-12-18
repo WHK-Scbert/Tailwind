@@ -8,12 +8,12 @@ import { JOBS } from "@/lib/ai/models";
 import { dataSourceLabel } from "@/lib/data/composite";
 import { allFactors } from "@/lib/queries";
 import { getSettings } from "@/lib/settings";
+import { getDbHandle } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default function SettingsPage() {
-  const s = getSettings();
-  const u = usageSummary();
+export default async function SettingsPage() {
+  const [s, u, factorList, db] = await Promise.all([getSettings(), usageSummary(), allFactors(), getDbHandle()]);
   return (
     <div className="space-y-5">
       <PageHeader eyebrow="Configuration" title="Settings">
@@ -23,7 +23,7 @@ export default function SettingsPage() {
         <h2 id="status-h" className="text-xs font-semibold uppercase tracking-widest text-fg2">
           Status
         </h2>
-        <dl className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-5">
           <div>
             <dt className="text-xs text-fg3">Claude</dt>
             <dd className="mt-1">
@@ -37,6 +37,19 @@ export default function SettingsPage() {
           <div>
             <dt className="text-xs text-fg3">Market data</dt>
             <dd className="mt-1">{dataSourceLabel()}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg3">Database</dt>
+            <dd className="mt-1">
+              {db.kind === "postgres" ? `Postgres at ${db.location}` : db.location === ":memory:" ? "In memory only" : "Local folder"}
+              <span className="mt-1 block text-xs text-fg2">
+                {db.kind === "postgres"
+                  ? "Your portfolio, scores, analyses and team research are kept."
+                  : db.location === ":memory:"
+                    ? "Everything is lost when the server restarts. Set DATABASE_URL to a Neon connection string to keep it."
+                    : db.location}
+              </span>
+            </dd>
           </div>
           <div>
             <dt className="text-xs text-fg3">Scheduler</dt>
@@ -134,7 +147,7 @@ export default function SettingsPage() {
           </div>
         </div>
       </section>
-      <FactorEditor initial={allFactors()} />
+      <FactorEditor initial={factorList} />
       <SettingsForm initial={s} />
     </div>
   );

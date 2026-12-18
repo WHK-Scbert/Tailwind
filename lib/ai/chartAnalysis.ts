@@ -43,13 +43,13 @@ Then finish with a fenced code block tagged levels that holds a JSON array of th
 For follow-up questions, answer the question directly and briefly in Markdown. Include a new levels block only when the user asks you to change or redo the levels.`;
 
 /** The data Claude analyses, as stable JSON. Returns null if the ticker is not in the portfolio or has no candles. */
-export function buildChartSnapshot(ticker: string, ctx: ChartContext): string | null {
-  const stock = getStockByTicker(ticker);
+export async function buildChartSnapshot(ticker: string, ctx: ChartContext): Promise<string | null> {
+  const stock = await getStockByTicker(ticker);
   if (!stock) return null;
-  const daily = loadCandles(stock.id).map((c) => ({ date: c.date, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
+  const daily = (await loadCandles(stock.id)).map((c) => ({ date: c.date, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
   const chart = summarizeChart(aggregateCandles(daily, ctx.timeframe), ctx);
   if (!chart) return null;
-  const quote = getDb().select().from(quotes).where(eq(quotes.stockId, stock.id)).orderBy(desc(quotes.fetchedAt)).limit(1).get() ?? null;
+  const [quote = null] = await (await getDb()).select().from(quotes).where(eq(quotes.stockId, stock.id)).orderBy(desc(quotes.fetchedAt), desc(quotes.id)).limit(1);
   const mode = dataMode();
   return JSON.stringify(
     {

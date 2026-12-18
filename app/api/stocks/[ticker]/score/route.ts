@@ -13,7 +13,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ticker:
   const body = await readJson<{ confirm: boolean; force: boolean }>(req);
   try {
     const result = await scoreStock(stock.id, { confirm: Boolean(body.confirm), force: Boolean(body.force) });
-    return NextResponse.json({ result, view: stockView(ticker) });
+    return NextResponse.json({ result, view: await stockView(ticker) });
   } catch (e) {
     return handleError(e);
   }

@@ -69,9 +69,9 @@ export function usageFromResponse(u: Anthropic.Usage): UsageNumbers {
   };
 }
 
-export function logUsage(job: JobName | string, model: string, u: UsageNumbers, batch = false) {
+export async function logUsage(job: JobName | string, model: string, u: UsageNumbers, batch = false): Promise<number> {
   const cost = estimateCostUsd(model, u, batch);
-  getDb()
+  await (await getDb())
     .insert(aiUsage)
     .values({
       job,
@@ -83,8 +83,7 @@ export function logUsage(job: JobName | string, model: string, u: UsageNumbers, 
       estCostUsd: cost,
       runAt: new Date().toISOString(),
       batch,
-    })
-    .run();
+    });
   return cost;
 }
 
@@ -202,11 +201,11 @@ export async function runStructured<T>(req: StructuredRequest<T>): Promise<Struc
       // Server tools (web search) can pause a long turn; resume it a few times.
       let guard = 0;
       while (msg.stop_reason === "pause_turn" && guard++ < 3) {
-        totalCost += logUsage(req.job, cfg.model, usageFromResponse(msg.usage));
+        totalCost += await logUsage(req.job, cfg.model, usageFromResponse(msg.usage));
         msg = await anthropic.messages.create({ ...params, messages: [...messages, { role: "assistant", content: msg.content }] });
       }
     }
-    totalCost += logUsage(req.job, cfg.model, usageFromResponse(msg.usage));
+    totalCost += await logUsage(req.job, cfg.model, usageFromResponse(msg.usage));
     webSources.push(...webSourcesOf(msg.content));
 
     if (msg.stop_reason === "refusal") {

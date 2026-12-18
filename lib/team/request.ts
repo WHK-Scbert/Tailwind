@@ -33,7 +33,7 @@ export async function readTeamBody(req: Request): Promise<TeamBody> {
   const sample = sampleMode();
   if (!sample && !aiConfigured()) throw new AiNotConfiguredError();
   const confirm = raw.confirm === true;
-  if (!sample) assertBudget(confirm);
+  if (!sample) await assertBudget(confirm);
   return { team, goal, confirm, sample, raw };
 }
 

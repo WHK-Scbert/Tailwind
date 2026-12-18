@@ -1,9 +1,6 @@
 // View models shared by API routes and server-rendered pages.
-import { loadCandles, loadCompanyNews, loadEarnings, getStockByTicker } from "./data/cache";
+import { latestQuote, loadCandles, loadCompanyNews, loadEarnings, getStockByTicker } from "./data/cache";
 import { exposuresFor, isScoreStale, latestAnalysis, latestScore, scoreHistory } from "./queries";
-import { getDb } from "./db";
-import { quotes } from "./db/schema";
-import { desc, eq } from "drizzle-orm";
 import { indicatorReads, snapshotFromCandles, technicalScore } from "./scoring/technical";
 import { bollinger, macd, rsi, sma } from "./indicators";
 
@@ -11,11 +8,10 @@ import { bollinger, macd, rsi, sma } from "./indicators";
 export const RANGES = { "1M": 31, "3M": 92, "6M": 183, "1Y": 366, "5Y": 1830, ALL: 36500 } as const;
 export type Range = keyof typeof RANGES;
 
-export function stockView(ticker: string) {
-  const stock = getStockByTicker(ticker);
+export async function stockView(ticker: string) {
+  const stock = await getStockByTicker(ticker);
   if (!stock) return null;
-  const quote = getDb().select().from(quotes).where(eq(quotes.stockId, stock.id)).orderBy(desc(quotes.fetchedAt)).limit(1).get() ?? null;
-  const score = latestScore(stock.id);
+  const [quote, score, exposures, history] = await Promise.all([latestQuote(stock.id), latestScore(stock.id), exposuresFor(stock.id), scoreHistory(stock.id)]);
   let evidence: Record<string, unknown> = {};
   try {
     evidence = score ? JSON.parse(score.evidenceJson) : {};
@@ -26,15 +22,15 @@ export function stockView(ticker: string) {
     score,
     evidence,
     isStale: isScoreStale(score),
-    exposures: exposuresFor(stock.id),
-    history: scoreHistory(stock.id),
+    exposures,
+    history,
   };
 }
 
 /** Candles plus indicator series for the chart. Indicators are computed over extra history so the start of the range is filled. */
-export function candleView(stockId: number, range: Range) {
+export async function candleView(stockId: number, range: Range) {
   const days = RANGES[range];
-  const all = loadCandles(stockId, days + 320);
+  const all = await loadCandles(stockId, days + 320);
   const closes = all.map((c) => c.close);
   const m = macd(closes);
   const bb = bollinger(closes);
@@ -52,7 +48,7 @@ export function candleView(stockId: number, range: Range) {
   const cutoff = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
   const start = Math.max(0, all.findIndex((c) => c.date >= cutoff));
   const slice = <T,>(a: T[]) => a.slice(start);
-  const earnings = loadEarnings(stockId);
+  const earnings = await loadEarnings(stockId);
   return {
     range,
     candles: slice(all),
@@ -61,15 +57,15 @@ export function candleView(stockId: number, range: Range) {
   };
 }
 
-export function technicalsView(stockId: number) {
-  const snap = snapshotFromCandles(loadCandles(stockId, 420));
+export async function technicalsView(stockId: number) {
+  const snap = snapshotFromCandles(await loadCandles(stockId, 420));
   const score = technicalScore(snap);
   return { snapshot: snap, score, reads: indicatorReads(snap) };
 }
 
-export function earningsView(stockId: number) {
-  const e = loadEarnings(stockId);
-  const s = latestScore(stockId);
+export async function earningsView(stockId: number) {
+  const e = await loadEarnings(stockId);
+  const s = await latestScore(stockId);
   let summary: string | null = null;
   try {
     summary = s ? (JSON.parse(s.evidenceJson).earningsSummary ?? null) : null;
@@ -77,12 +73,12 @@ export function earningsView(stockId: number) {
   return { ...e, summary, earningsScore: s?.earnings ?? null };
 }
 
-export function newsView(stockId: number) {
+export async function newsView(stockId: number) {
   return loadCompanyNews(stockId, 7);
 }
 
-export function analysisView(stockId: number) {
-  const a = latestAnalysis(stockId);
+export async function analysisView(stockId: number) {
+  const a = await latestAnalysis(stockId);
   if (!a) return null;
   return { id: a.id, runAt: a.runAt, model: a.model, content: JSON.parse(a.contentJson) };
 }

@@ -5,8 +5,8 @@ import { DEFAULT_SETTINGS, type AppSettings } from "./db/seed";
 
 export type { AppSettings };
 
-export function getSettings(): AppSettings {
-  const rows = getDb().select().from(settings).all();
+export async function getSettings(): Promise<AppSettings> {
+  const rows = await (await getDb()).select().from(settings);
   const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of rows) {
     try {
@@ -22,17 +22,13 @@ export function getSettings(): AppSettings {
   return s;
 }
 
-export function setSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
-  getDb()
-    .insert(settings)
-    .values({ key, valueJson: JSON.stringify(value) })
-    .onConflictDoUpdate({ target: settings.key, set: { valueJson: JSON.stringify(value) } })
-    .run();
+export async function setSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
+  await setRaw(key, value);
 }
 
 /** Free-form key/value for internal state (e.g. pending batch ids). */
-export function getRaw<T>(key: string): T | null {
-  const row = getDb().select().from(settings).where(eq(settings.key, key)).get();
+export async function getRaw<T>(key: string): Promise<T | null> {
+  const [row] = await (await getDb()).select().from(settings).where(eq(settings.key, key));
   if (!row) return null;
   try {
     return JSON.parse(row.valueJson) as T;
@@ -41,10 +37,9 @@ export function getRaw<T>(key: string): T | null {
   }
 }
 
-export function setRaw(key: string, value: unknown) {
-  getDb()
+export async function setRaw(key: string, value: unknown) {
+  await (await getDb())
     .insert(settings)
     .values({ key, valueJson: JSON.stringify(value) })
-    .onConflictDoUpdate({ target: settings.key, set: { valueJson: JSON.stringify(value) } })
-    .run();
+    .onConflictDoUpdate({ target: settings.key, set: { valueJson: JSON.stringify(value) } });
 }

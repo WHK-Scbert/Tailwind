@@ -1,4 +1,4 @@
-// Fundamentals are fetched on demand (they are not stored in SQLite) and kept in a
+// Fundamentals are fetched on demand (they are not stored in the database) and kept in a
 // short in-memory cache, so opening the tab and asking Claude reuse one Yahoo call.
 // In fixture mode nothing leaves the machine: deterministic sample figures are returned.
 import type { Fundamentals } from "../types";
