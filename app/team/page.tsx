@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { aiConfigured } from "@/lib/ai/client";
+import { PageHeader } from "@/components/PageHeader";
 import { Workspace } from "@/components/team/Workspace";
 import { sampleMode } from "@/lib/team/sample";
 import { LIMITS } from "@/lib/team/types";
@@ -15,23 +16,22 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   const sample = sampleMode();
   return (
     <div>
-      <h1 className="text-xl font-semibold">Agent team</h1>
-      <p className="mt-1 max-w-3xl text-sm text-fg2">
+      <PageHeader eyebrow="Research desk" title={<>Agent <span className="brand-text">team</span></>}>
         Deploy a team of Claude agents on one goal. Each agent gathers its own kind of data. A lead agent reads what they bring back, sends them out again where
         something is missing, and writes the briefing.
-      </p>
+      </PageHeader>
       {sample && (
-        <p className="mt-3 rounded-[10px] border border-line p-3 text-sm text-fg2">
-          Demo mode: runs return labelled sample output. No call is made to Claude.
+        <p className="mt-4">
+          <span className="pill" style={{ whiteSpace: "normal" }}>Demo mode: runs return labelled sample output. No call is made to Claude.</span>
         </p>
       )}
       {!configured && !sample && (
-        <p role="alert" className="mt-3 rounded-[10px] border p-3 text-sm" style={{ borderColor: "var(--warn)" }}>
+        <p role="alert" className="mt-4 rounded-xl border p-4 text-sm" style={{ borderColor: "color-mix(in srgb, var(--warn) 45%, transparent)", background: "color-mix(in srgb, var(--warn) 7%, transparent)" }}>
           Claude is not set up yet. Add <code className="num">ANTHROPIC_API_KEY</code> to <code className="num">.env.local</code> (or to the project&apos;s environment
           variables on Vercel), then restart. You can still build teams now.
         </p>
       )}
-      <div className="mt-5">
+      <div className="mt-8">
         <Workspace claudeConfigured={configured || sample} initialGoal={initialGoal} />
       </div>
     </div>

@@ -24,7 +24,7 @@ function StatusPill({ status }: { status: AgentRound["status"] | "idle" }) {
   } as const;
   const s = map[status];
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs" style={{ borderColor: s.color, color: s.color }}>
+    <span className="pill" style={{ "--tone": s.color } as React.CSSProperties}>
       <span className={`h-1.5 w-1.5 rounded-full ${status === "running" ? "animate-pulse" : ""}`} style={{ background: s.color }} aria-hidden />
       {s.text}
     </span>
@@ -41,7 +41,7 @@ function hostOf(url: string) {
 
 function RoundView({ r, open }: { r: AgentRound; open: boolean }) {
   return (
-    <details className="border-t border-line pt-2" open={open}>
+    <details className="border-t border-hair pt-2" open={open}>
       <summary className="cursor-pointer text-sm">
         <span className="text-fg2">{r.round === 1 ? "Assignment" : `Follow-up ${r.round - 1}`}:</span> {r.command}
       </summary>
@@ -96,20 +96,20 @@ export function RunBoard({ run, team }: { run: RunState; team: TeamSpec }) {
       </div>
 
       {run.error && (
-        <div role="alert" className="rounded-[10px] border p-3 text-sm" style={{ borderColor: "var(--neg-mid)" }}>
+        <div role="alert" className="rounded-xl border p-4 text-sm" style={{ borderColor: "color-mix(in srgb, var(--neg-mid) 45%, transparent)", background: "color-mix(in srgb, var(--neg-mid) 7%, transparent)" }}>
           {run.error}
         </div>
       )}
 
-      <section className="card p-4" aria-label="Lead agent">
+      <section className="card p-5" aria-label="Lead agent">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-semibold">{team.ceoName}</h3>
-          <span className="text-xs uppercase tracking-wider text-fg2">Lead agent</span>
+          <span className="eyebrow" style={{ color: "var(--accent)" }}>Lead agent</span>
         </div>
         {run.approach ? <p className="mt-2 text-sm">{run.approach}</p> : <p className="mt-2 text-sm text-fg2">{run.phase === "planning" ? "Reading the goal…" : "No plan was made."}</p>}
         {run.reviews.map((rev) => (
-          <div key={rev.round} className="mt-3 border-t border-line pt-3 text-sm">
-            <p className="text-xs uppercase tracking-wider text-fg2">Review after {rev.round === 1 ? "first pass" : `follow-up ${rev.round - 1}`}</p>
+          <div key={rev.round} className="mt-3 border-t border-hair pt-3 text-sm">
+            <p className="eyebrow">Review after {rev.round === 1 ? "first pass" : `follow-up ${rev.round - 1}`}</p>
             <p className="mt-1">{rev.summary}</p>
             <ul className="mt-2 space-y-1">
               {rev.items.map((it) => {
@@ -137,7 +137,7 @@ export function RunBoard({ run, team }: { run: RunState; team: TeamSpec }) {
           const current = rounds[rounds.length - 1];
           const sentBack = lastReview?.items.find((it) => it.agentId === a.id)?.followUp;
           return (
-            <section key={a.id} className="card p-4" aria-label={a.name}>
+            <section key={a.id} className="card p-5" aria-label={a.name}>
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-semibold">{a.name}</h3>
                 <StatusPill status={current?.status ?? "idle"} />
@@ -156,7 +156,7 @@ export function RunBoard({ run, team }: { run: RunState; team: TeamSpec }) {
 
       {(run.report || run.phase === "writing") && (
         <section className="card p-5" aria-label="Briefing">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg2">Briefing from {team.ceoName}</h3>
+          <h3 className="eyebrow">Briefing from {team.ceoName}</h3>
           <div className="mt-3">{run.report ? <Markdown>{run.report}</Markdown> : <p className="text-sm text-fg2">Writing…</p>}</div>
         </section>
       )}

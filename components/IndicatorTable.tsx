@@ -1,5 +1,15 @@
 import type { TechnicalScore } from "@/lib/scoring/technical";
+import { formatSigned, scoreHue } from "@/lib/ui";
 import { ScoreBadge } from "./ScoreBadge";
+
+function Tile({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="card p-5">
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-2 text-xl font-semibold">{children}</dd>
+    </div>
+  );
+}
 
 export function IndicatorTable({
   reads,
@@ -12,69 +22,95 @@ export function IndicatorTable({
   support: number[];
   resistance: number[];
 }) {
+  const levels = (xs: number[]) => (xs.length ? xs.map((n) => n.toFixed(2)).join(" · ") : <span className="font-sans text-base font-normal text-fg3">none found</span>);
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="card overflow-x-auto p-4">
-        <h3 className="text-sm font-semibold">Indicators</h3>
-        <table className="mt-2 w-full text-sm">
-          <thead className="text-left text-xs text-fg2">
-            <tr>
-              <th className="py-1 font-normal">Indicator</th>
-              <th className="py-1 font-normal">Value</th>
-              <th className="py-1 font-normal">Read</th>
-            </tr>
-          </thead>
-          <tbody>
-            {reads.map((r) => (
-              <tr key={r.name} className="border-t border-line">
-                <td className="py-1.5 pr-3">{r.name}</td>
-                <td className="num py-1.5 pr-3">{r.value}</td>
-                <td className="py-1.5 text-fg2">{r.read}</td>
+    <div className="space-y-4">
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Tile label="Technical score">
+          <span className="num" style={{ color: scoreHue(score.score) }}>
+            {formatSigned(score.score)}
+          </span>
+        </Tile>
+        <Tile label="Trend">
+          <span className="capitalize">{score.trend}</span>
+        </Tile>
+        <Tile label="Support">
+          <span className="num">{levels(support)}</span>
+        </Tile>
+        <Tile label="Resistance">
+          <span className="num">{levels(resistance)}</span>
+        </Tile>
+      </dl>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="card overflow-x-auto p-5">
+          <h3 className="eyebrow mb-4">Indicators</h3>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Indicator</th>
+                <th>Value</th>
+                <th>Read</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-3 text-sm">
-          Trend: <span className="font-medium">{score.trend}</span>
-        </p>
-        <p className="mt-1 text-sm">
-          Support: <span className="num">{support.length ? support.map((n) => n.toFixed(2)).join(", ") : "none found"}</span>
-        </p>
-        <p className="mt-1 text-sm">
-          Resistance: <span className="num">{resistance.length ? resistance.map((n) => n.toFixed(2)).join(", ") : "none found"}</span>
-        </p>
-      </div>
-      <div className="card p-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Technical score (rule table)</h3>
-          <ScoreBadge score={score.score} kind="Technical" />
+            </thead>
+            <tbody>
+              {reads.map((r) => (
+                <tr key={r.name}>
+                  <td>{r.name}</td>
+                  <td className="num">{r.value}</td>
+                  <td className="text-fg2">{r.read}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <table className="mt-2 w-full text-sm">
-          <thead className="text-left text-xs text-fg2">
-            <tr>
-              <th className="py-1 font-normal">Rule</th>
-              <th className="py-1 font-normal">Points</th>
-              <th className="py-1 font-normal">Applied</th>
-            </tr>
-          </thead>
-          <tbody>
-            {score.rules.map((r) => (
-              <tr key={r.rule} className="border-t border-line" style={{ opacity: r.applied ? 1 : 0.6 }}>
-                <td className="py-1.5 pr-3">{r.rule}</td>
-                <td className="num py-1.5 pr-3">{r.points > 0 ? `+${r.points}` : r.points}</td>
-                <td className="py-1.5 text-fg2">{r.skipped ? `skipped: ${r.skipped}` : r.applied ? "yes" : "no"}</td>
+        <div className="card overflow-x-auto p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="eyebrow">How the score adds up</h3>
+            <ScoreBadge score={score.score} kind="Technical" />
+          </div>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Rule</th>
+                <th>Points</th>
+                <th>Applied</th>
               </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="border-t border-line font-medium">
-              <td className="py-1.5">Total, clamped to -5..+5</td>
-              <td className="num py-1.5">{score.raw > 0 ? `+${score.raw}` : score.raw}</td>
-              <td className="num py-1.5">{score.score > 0 ? `+${score.score}` : score.score}</td>
-            </tr>
-          </tfoot>
-        </table>
-        {score.missingHistory && <p className="mt-2 text-xs" style={{ color: "var(--warn)" }}>Some rules were skipped for lack of history, so confidence is low.</p>}
+            </thead>
+            <tbody>
+              {score.rules.map((r) => (
+                <tr key={r.rule} style={{ opacity: r.applied ? 1 : 0.55 }}>
+                  <td>{r.rule}</td>
+                  <td className="num" style={{ color: r.applied ? scoreHue(r.points) : undefined }}>
+                    {r.points > 0 ? `+${r.points}` : r.points}
+                  </td>
+                  <td className="text-fg2">
+                    {r.skipped ? (
+                      `skipped: ${r.skipped}`
+                    ) : r.applied ? (
+                      <span className="pill" style={{ "--tone": "var(--accent)" } as React.CSSProperties}>
+                        ✓ yes
+                      </span>
+                    ) : (
+                      "no"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="font-medium">
+                <td>Total, clamped to -5..+5</td>
+                <td className="num">{score.raw > 0 ? `+${score.raw}` : score.raw}</td>
+                <td className="num">{score.score > 0 ? `+${score.score}` : score.score}</td>
+              </tr>
+            </tfoot>
+          </table>
+          {score.missingHistory && (
+            <p className="mt-3 text-xs" style={{ color: "var(--warn)" }}>
+              Some rules were skipped for lack of history, so confidence is low.
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );

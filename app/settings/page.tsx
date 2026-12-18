@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/PageHeader";
 import { SettingsForm } from "@/components/SettingsForm";
 import { FactorEditor } from "@/components/FactorEditor";
 import { UsageMeter } from "@/components/UsageMeter";
@@ -14,28 +15,60 @@ export const dynamic = "force-dynamic";
 export default async function SettingsPage() {
   const [s, u, factorList, db] = await Promise.all([getSettings(), usageSummary(), allFactors(), getDbHandle()]);
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Settings</h1>
+    <div className="space-y-5">
+      <PageHeader eyebrow="Configuration" title="Settings">
+        Status, Claude spend, the factor list, score weights and the refresh schedule.
+      </PageHeader>
       <section className="card p-5 text-sm" aria-labelledby="status-h">
         <h2 id="status-h" className="text-xs font-semibold uppercase tracking-widest text-fg2">
           Status
         </h2>
-        <ul className="mt-2 space-y-1">
-          <li>Claude: {aiConfigured() ? "configured" : "not configured (add ANTHROPIC_API_KEY to .env.local)"}</li>
-          <li>Market data: {dataSourceLabel()}</li>
-          <li>
-            Database:{" "}
-            {db.kind === "postgres"
-              ? `Postgres at ${db.location}. Your portfolio, scores, analyses and team research are kept.`
-              : db.location === ":memory:"
-                ? "in memory only. Everything is lost when the server restarts. Set DATABASE_URL to a Neon connection string to keep it."
-                : `local folder ${db.location}`}
-          </li>
-          <li>Scheduler: {process.env.ENABLE_SCHEDULER === "true" ? "running inside the web server" : "off in the web server (run npm run jobs, or set ENABLE_SCHEDULER=true)"}</li>
-          <li>
-            Models: {Object.entries(JOBS).map(([k, v]) => `${k.replace("_", " ")} ${v.model}`).join(" · ")}
-          </li>
-        </ul>
+        <dl className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div>
+            <dt className="text-xs text-fg3">Claude</dt>
+            <dd className="mt-1">
+              <span className="pill" style={{ "--tone": aiConfigured() ? "var(--pos-mid)" : "var(--warn)" } as React.CSSProperties}>
+                <span aria-hidden className="live-dot" style={{ width: 5, height: 5 }} />
+                {aiConfigured() ? "Configured" : "Not configured"}
+              </span>
+              {!aiConfigured() && <span className="mt-1.5 block text-xs text-fg2">Add ANTHROPIC_API_KEY to .env.local</span>}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg3">Market data</dt>
+            <dd className="mt-1">{dataSourceLabel()}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg3">Database</dt>
+            <dd className="mt-1">
+              {db.kind === "postgres" ? `Postgres at ${db.location}` : db.location === ":memory:" ? "In memory only" : "Local folder"}
+              <span className="mt-1 block text-xs text-fg2">
+                {db.kind === "postgres"
+                  ? "Your portfolio, scores, analyses and team research are kept."
+                  : db.location === ":memory:"
+                    ? "Everything is lost when the server restarts. Set DATABASE_URL to a Neon connection string to keep it."
+                    : db.location}
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg3">Scheduler</dt>
+            <dd className="mt-1">
+              {process.env.ENABLE_SCHEDULER === "true" ? "Running inside the web server" : "Off in the web server"}
+              {process.env.ENABLE_SCHEDULER !== "true" && <span className="mt-1 block text-xs text-fg2">Run npm run jobs, or set ENABLE_SCHEDULER=true</span>}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg3">Models</dt>
+            <dd className="mt-1 space-y-0.5 text-xs">
+              {Object.entries(JOBS).map(([k, v]) => (
+                <span key={k} className="block">
+                  <span className="text-fg2">{k.replace("_", " ")}</span> <span className="num">{v.model}</span>
+                </span>
+              ))}
+            </dd>
+          </div>
+        </dl>
       </section>
       <section className="card p-5" aria-labelledby="usage-h">
         <h2 id="usage-h" className="text-xs font-semibold uppercase tracking-widest text-fg2">
@@ -50,31 +83,31 @@ export default async function SettingsPage() {
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <div className="overflow-x-auto">
             <h3 className="text-sm font-semibold">By job, this month</h3>
-            <table className="mt-2 w-full text-sm">
-              <thead className="text-left text-xs text-fg2">
+            <table className="table mt-3">
+              <thead>
                 <tr>
-                  <th className="py-1 font-normal">Job</th>
-                  <th className="py-1 font-normal">Model</th>
-                  <th className="py-1 font-normal">Runs</th>
-                  <th className="py-1 font-normal">In / out / cached</th>
-                  <th className="py-1 font-normal">Cost</th>
+                  <th>Job</th>
+                  <th>Model</th>
+                  <th>Runs</th>
+                  <th>In / out / cached</th>
+                  <th>Cost</th>
                 </tr>
               </thead>
               <tbody>
                 {u.byJob.map((r) => (
-                  <tr key={r.job + r.model} className="num border-t border-line">
-                    <td className="py-1.5 pr-2 font-sans">{r.job}</td>
-                    <td className="py-1.5 pr-2">{r.model}</td>
-                    <td className="py-1.5 pr-2">{r.runs}</td>
-                    <td className="py-1.5 pr-2">
+                  <tr key={r.job + r.model} className="num">
+                    <td className="font-sans">{r.job}</td>
+                    <td>{r.model}</td>
+                    <td>{r.runs}</td>
+                    <td>
                       {r.inputTokens.toLocaleString()} / {r.outputTokens.toLocaleString()} / {r.cacheReadTokens.toLocaleString()}
                     </td>
-                    <td className="py-1.5">${r.costUsd.toFixed(4)}</td>
+                    <td>${r.costUsd.toFixed(4)}</td>
                   </tr>
                 ))}
                 {!u.byJob.length && (
                   <tr>
-                    <td colSpan={5} className="py-2 text-fg2">
+                    <td colSpan={5} className="text-fg3">
                       No Claude calls yet this month.
                     </td>
                   </tr>
@@ -84,27 +117,27 @@ export default async function SettingsPage() {
           </div>
           <div className="overflow-x-auto">
             <h3 className="text-sm font-semibold">By day, last 31 days</h3>
-            <table className="mt-2 w-full text-sm">
-              <thead className="text-left text-xs text-fg2">
+            <table className="table mt-3">
+              <thead>
                 <tr>
-                  <th className="py-1 font-normal">Day (UTC)</th>
-                  <th className="py-1 font-normal">In / out tokens</th>
-                  <th className="py-1 font-normal">Cost</th>
+                  <th>Day (UTC)</th>
+                  <th>In / out tokens</th>
+                  <th>Cost</th>
                 </tr>
               </thead>
               <tbody>
                 {u.byDay.map((r) => (
-                  <tr key={r.day} className="num border-t border-line">
-                    <td className="py-1.5 pr-2">{r.day}</td>
-                    <td className="py-1.5 pr-2">
+                  <tr key={r.day} className="num">
+                    <td>{r.day}</td>
+                    <td>
                       {r.inputTokens.toLocaleString()} / {r.outputTokens.toLocaleString()}
                     </td>
-                    <td className="py-1.5">${r.costUsd.toFixed(4)}</td>
+                    <td>${r.costUsd.toFixed(4)}</td>
                   </tr>
                 ))}
                 {!u.byDay.length && (
                   <tr>
-                    <td colSpan={3} className="py-2 text-fg2">
+                    <td colSpan={3} className="text-fg3">
                       Nothing yet.
                     </td>
                   </tr>

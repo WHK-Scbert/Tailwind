@@ -9,8 +9,8 @@ export function UsageMeter({ spent, cap }: { spent: number; cap: number }) {
           ${spent.toFixed(4)} of ${cap.toFixed(2)}
         </span>
       </div>
-      <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-raised" role="meter" aria-valuemin={0} aria-valuemax={cap} aria-valuenow={spent} aria-label="Claude spend this month">
-        <div className="h-full" style={{ width: `${pct}%`, background: color }} />
+      <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-white/[0.07]" role="meter" aria-valuemin={0} aria-valuemax={cap} aria-valuenow={spent} aria-label="Claude spend this month">
+        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
       </div>
       {pct >= 100 && <p className="mt-1 text-xs" style={{ color: "var(--neg-pale)" }}>Over the cap: on-demand jobs ask before running and scheduled jobs run once a day.</p>}
     </div>
