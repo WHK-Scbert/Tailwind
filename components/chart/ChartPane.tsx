@@ -38,6 +38,8 @@ export interface ChartPaneHandle {
   show: (bars?: number) => void;
   screenshot: () => HTMLCanvasElement | null;
   visibleDates: () => { from: string; to: string } | null;
+  /** Scroll and zoom so the bars from `from` to `to` sit in the middle with some room around them. */
+  focusDates: (from: string, to: string) => void;
 }
 
 interface Props {
@@ -123,6 +125,15 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       if (!r || c.length === 0) return null;
       const clamp = (i: number) => Math.min(c.length - 1, Math.max(0, i));
       return { from: c[clamp(Math.ceil(r.from))].date, to: c[clamp(Math.floor(r.to))].date };
+    },
+    focusDates(from, to) {
+      const chart = chartRef.current;
+      const c = latest.current.candles;
+      if (!chart || c.length === 0) return;
+      const a = indexOfDate(c, from);
+      const b = Math.max(a, indexOfDate(c, to));
+      const pad = Math.max(12, Math.round((b - a) * 0.75));
+      chart.timeScale().setVisibleLogicalRange({ from: (a - pad - 0.5) as Logical, to: (b + pad + 0.5) as Logical });
     },
   }));
 
