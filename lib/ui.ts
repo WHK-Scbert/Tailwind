@@ -41,3 +41,12 @@ export function timeAgo(iso: string, now = Date.now()) {
 export function isSampleId(id: string) {
   return id.startsWith("fx-");
 }
+
+/** One colour per score, for tinted (not filled) score marks. Strength reads from the number itself. */
+export function scoreHue(score: number): string {
+  if (score >= 4) return "var(--pos-strong)";
+  if (score >= 1) return "var(--pos-mid)";
+  if (score === 0) return "var(--text-2)";
+  if (score >= -3) return "var(--neg-mid)";
+  return "var(--neg-mid)";
+}

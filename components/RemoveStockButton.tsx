@@ -8,9 +8,9 @@ export function RemoveStockButton({ ticker }: { ticker: string }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   return (
-    <div className="text-right">
+    <div>
       <button
-        className="btn"
+        className="btn btn-danger w-full"
         disabled={busy}
         onClick={async () => {
           if (!confirm(`Remove ${ticker} and its stored history from Market Pulse?`)) return;

@@ -1,21 +1,26 @@
-import { formatSigned, scoreAriaLabel, scoreTone } from "@/lib/ui";
+import { formatSigned, scoreAriaLabel, scoreHue } from "@/lib/ui";
 
 const SIZES = {
-  sm: "min-w-7 h-6 px-1.5 text-xs",
-  md: "min-w-9 h-8 px-2 text-sm",
-  lg: "min-w-14 h-12 px-3 text-2xl font-semibold",
+  sm: "min-w-7 h-6 px-1.5 text-xs rounded-md",
+  md: "min-w-9 h-8 px-2 text-sm rounded-lg",
+  lg: "min-w-[3.25rem] h-12 px-3 text-2xl rounded-xl",
 };
 
 /** Signed number + colour, never colour alone (spec 4.1, 10). */
 export function ScoreBadge({ score, kind = "Outlook", size = "md" }: { score: number; kind?: string; size?: keyof typeof SIZES }) {
-  const t = scoreTone(score);
+  const hue = scoreHue(score);
+  const strength = 10 + Math.min(5, Math.abs(score)) * 4;
   return (
     <span
       role="img"
       aria-label={scoreAriaLabel(kind, score)}
       title={scoreAriaLabel(kind, score)}
-      className={`num inline-flex items-center justify-center rounded-full ${SIZES[size]}`}
-      style={{ background: t.bg, color: t.fg }}
+      className={`num inline-flex shrink-0 items-center justify-center font-semibold ${SIZES[size]}`}
+      style={{
+        color: hue,
+        background: `color-mix(in srgb, ${hue} ${strength}%, transparent)`,
+        boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${hue} ${strength + 18}%, transparent)`,
+      }}
     >
       {formatSigned(score)}
     </span>

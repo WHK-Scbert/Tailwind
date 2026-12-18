@@ -49,8 +49,8 @@ export function PriceChart({ ticker }: { ticker: string }) {
     if (!box.current || !data || data.candles.length === 0) return;
     const chart: IChartApi = createChart(box.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: css("--surface") }, textColor: css("--text-2"), fontFamily: "JetBrains Mono Variable, monospace", panes: { separatorColor: css("--border") } },
-      grid: { vertLines: { color: css("--border") + "55" }, horzLines: { color: css("--border") + "55" } },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: css("--text-2"), fontFamily: "JetBrains Mono Variable, monospace", panes: { separatorColor: css("--border") } },
+      grid: { vertLines: { color: css("--border") + "99" }, horzLines: { color: css("--border") + "99" } },
       rightPriceScale: { borderColor: css("--border") },
       timeScale: { borderColor: css("--border") },
     });
@@ -68,15 +68,15 @@ export function PriceChart({ ticker }: { ticker: string }) {
       s.setData(data.candles.flatMap((c, i) => (vals[i] === null || vals[i] === undefined ? [] : [{ time: t(c.date), value: vals[i] as number }])));
       return s;
     };
-    if (overlays.sma20) line(data.indicators.sma20, "#4C9AFF");
-    if (overlays.sma50) line(data.indicators.sma50, "#F59E0B");
-    if (overlays.sma200) line(data.indicators.sma200, "#A78BFA");
+    if (overlays.sma20) line(data.indicators.sma20, "#8EA2FF");
+    if (overlays.sma50) line(data.indicators.sma50, "#FBBF24");
+    if (overlays.sma200) line(data.indicators.sma200, "#5EEAD4");
     if (overlays.bb) {
       line(data.indicators.bbUpper, "#64748B");
       line(data.indicators.bbLower, "#64748B");
     }
     // RSI pane
-    const rsi = line(data.indicators.rsi, "#E6EDF3", 1);
+    const rsi = line(data.indicators.rsi, "#EEF2F7", 1);
     rsi.createPriceLine({ price: 70, color: down, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "" });
     rsi.createPriceLine({ price: 30, color: up, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "" });
     // MACD pane
@@ -87,8 +87,8 @@ export function PriceChart({ ticker }: { ticker: string }) {
         return v === null || v === undefined ? [] : [{ time: t(c.date), value: v, color: v >= 0 ? up + "99" : down + "99" }];
       }),
     );
-    line(data.indicators.macd, "#4C9AFF", 2);
-    line(data.indicators.signal, "#F59E0B", 2);
+    line(data.indicators.macd, "#8EA2FF", 2);
+    line(data.indicators.signal, "#FBBF24", 2);
     const panes = chart.panes();
     panes[0]?.setStretchFactor(3);
     panes[1]?.setStretchFactor(1);
@@ -102,7 +102,7 @@ export function PriceChart({ ticker }: { ticker: string }) {
       .map((d) => {
         // Snap to the next trading day present in the data.
         const hit = dates.has(d) ? d : data.candles.find((c) => c.date >= d)?.date;
-        return hit ? { time: t(hit), position: "belowBar" as const, shape: "square" as const, color: "#4C9AFF", text: "E" } : null;
+        return hit ? { time: t(hit), position: "belowBar" as const, shape: "square" as const, color: "#8EA2FF", text: "E" } : null;
       })
       .filter((m): m is NonNullable<typeof m> => m !== null);
     createSeriesMarkers(candles, marks);
@@ -112,27 +112,31 @@ export function PriceChart({ ticker }: { ticker: string }) {
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="Range" className="flex gap-1">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Range" className="seg">
           {RANGES.map((r) => (
-            <button key={r} className="btn num" aria-pressed={range === r} style={range === r ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined} onClick={() => setRange(r)}>
+            <button key={r} className="num" aria-pressed={range === r} onClick={() => setRange(r)}>
               {r}
             </button>
           ))}
         </div>
-        <fieldset className="flex flex-wrap gap-3 text-sm">
+        <fieldset className="flex flex-wrap gap-2 text-xs">
           <legend className="sr-only">Overlays</legend>
           {(
             [
-              ["sma20", "SMA 20", "#4C9AFF"],
-              ["sma50", "SMA 50", "#F59E0B"],
-              ["sma200", "SMA 200", "#A78BFA"],
+              ["sma20", "SMA 20", "#8EA2FF"],
+              ["sma50", "SMA 50", "#FBBF24"],
+              ["sma200", "SMA 200", "#5EEAD4"],
               ["bb", "Bollinger", "#64748B"],
             ] as const
           ).map(([k, label, color]) => (
-            <label key={k} className="flex items-center gap-1.5">
-              <input type="checkbox" checked={overlays[k]} onChange={(e) => setOverlays((o) => ({ ...o, [k]: e.target.checked }))} />
-              <span className="inline-block h-0.5 w-3" style={{ background: color }} aria-hidden />
+            <label
+              key={k}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent"
+              style={{ borderColor: overlays[k] ? "var(--hairline-strong)" : "var(--hairline)", background: overlays[k] ? "rgba(255,255,255,0.08)" : "transparent", color: overlays[k] ? "var(--text)" : "var(--text-2)" }}
+            >
+              <input type="checkbox" className="sr-only" checked={overlays[k]} onChange={(e) => setOverlays((o) => ({ ...o, [k]: e.target.checked }))} />
+              <span className="inline-block h-0.5 w-3.5 rounded-full" style={{ background: color, opacity: overlays[k] ? 1 : 0.4 }} aria-hidden />
               {label}
             </label>
           ))}
@@ -146,8 +150,10 @@ export function PriceChart({ ticker }: { ticker: string }) {
         <EmptyState title="No price history stored yet">Candles load when the stock is added and after each market close.</EmptyState>
       ) : (
         <>
-          <div ref={box} className="h-[560px] w-full overflow-hidden rounded-[10px] border border-line" role="img" aria-label={`${ticker} candlestick chart, ${range}, with volume, RSI and MACD panes`} />
-          <p className="mt-2 text-xs text-fg2">Panes: price and volume, RSI (14) with 30 and 70 lines, MACD (12, 26, 9). E marks an earnings report date.</p>
+          <div className="card overflow-hidden p-2">
+            <div ref={box} className="h-[600px] w-full" role="img" aria-label={`${ticker} candlestick chart, ${range}, with volume, RSI and MACD panes`} />
+          </div>
+          <p className="mt-2 text-xs text-fg3">Panes: price and volume, RSI (14) with 30 and 70 lines, MACD (12, 26, 9). E marks an earnings report date.</p>
         </>
       )}
     </div>

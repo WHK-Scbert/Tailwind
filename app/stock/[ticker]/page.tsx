@@ -9,7 +9,8 @@ import { FundamentalsPanel } from "@/components/FundamentalsPanel";
 import { IndicatorTable } from "@/components/IndicatorTable";
 import { NewsList } from "@/components/NewsList";
 import { PriceChart } from "@/components/PriceChart";
-import { ScoreBadge, SubScoreChip } from "@/components/ScoreBadge";
+import { ScoreDial, ScoreRow } from "@/components/Score";
+import { SubScoreChip } from "@/components/ScoreBadge";
 import { ScoreHistory } from "@/components/ScoreHistory";
 import { StaleTag } from "@/components/StaleTag";
 import { StockTabs } from "@/components/StockTabs";
@@ -17,7 +18,7 @@ import { EmptyState } from "@/components/States";
 import { RemoveStockButton } from "@/components/RemoveStockButton";
 import { aiConfigured } from "@/lib/ai/client";
 import { formatNyDateTime } from "@/lib/market/hours";
-import { changeColor, pctText, priceText } from "@/lib/ui";
+import { changeColor, pctText, priceText, scoreHue } from "@/lib/ui";
 import { analysisView, earningsView, newsView, stockView, technicalsView } from "@/lib/views";
 
 export const dynamic = "force-dynamic";
@@ -34,71 +35,110 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
   const analysis = analysisView(stock.id);
   const configured = aiConfigured();
 
+  const hue = score ? scoreHue(score.outlook) : "var(--accent)";
+  const beats = earn.history.filter((q) => q.epsActual !== null && q.epsEstimate !== null);
+  const beatCount = beats.filter((q) => q.epsActual! >= q.epsEstimate!).length;
+  const lastQ = beats[beats.length - 1];
+  const lastSurprise = lastQ && lastQ.epsEstimate ? ((lastQ.epsActual! - lastQ.epsEstimate) / Math.abs(lastQ.epsEstimate)) * 100 : null;
+
   return (
-    <div className="space-y-4">
-      <Link href="/" className="text-sm">
-        ← Portfolio
+    <div className="space-y-5">
+      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-fg2 hover:text-fg" style={{ color: "var(--text-2)" }}>
+        <span aria-hidden>←</span> Portfolio
       </Link>
-      <section className="card grid gap-4 p-5 md:grid-cols-[1fr_auto]" aria-label={`${stock.ticker} score`}>
-        <div>
-          <div className="flex flex-wrap items-baseline gap-3">
-            <h1 className="num text-2xl font-semibold">{stock.ticker}</h1>
-            <span className="text-fg2">{stock.name}</span>
-            <span className="text-xs text-fg2">{[stock.exchange, stock.sector, stock.industry].filter(Boolean).join(" · ")}</span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-3">
-            <span className="num text-xl">{priceText(quote?.price)}</span>
-            <span className="num" style={{ color: changeColor(quote?.changePct) }}>
-              {pctText(quote?.changePct)}
-            </span>
-            {quote && <span className="text-xs text-fg2">{formatNyDateTime(quote.fetchedAt)}</span>}
-          </div>
-          {score ? (
-            <>
-              <div className="mt-3 flex flex-wrap gap-4">
-                <SubScoreChip label="Market exposure" score={score.marketExposure} />
-                <SubScoreChip label="News" score={score.news} />
-                <SubScoreChip label="Technical" score={score.technical} />
-                <SubScoreChip label="Earnings" score={score.earnings} />
-              </div>
-              <p className="mt-3">&ldquo;{score.oneLineReason}&rdquo;</p>
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-fg2">
-                <ConfidenceDot level={score.confidence} />
-                <span>
-                  as of {formatNyDateTime(score.runAt)} · {score.model}
+      <section className="card rise relative overflow-hidden" aria-label={`${stock.ticker} score`}>
+        <div aria-hidden className="pointer-events-none absolute -right-20 -top-40 h-96 w-96 rounded-full blur-3xl" style={{ background: `radial-gradient(closest-side, color-mix(in srgb, ${hue} 24%, transparent), transparent)` }} />
+        <div className="relative grid gap-8 p-6 sm:p-8 lg:grid-cols-[1fr_auto] lg:items-center">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              {[stock.exchange, stock.sector, stock.industry !== stock.sector ? stock.industry : null].filter(Boolean).map((t) => (
+                <span key={t} className="pill">
+                  {t}
                 </span>
-                {isStale && <StaleTag reason={score.staleReason} />}
-              </div>
-            </>
-          ) : (
-            <p className="mt-3 text-sm text-fg2">Not scored yet.</p>
+              ))}
+              {isStale && score && <StaleTag reason={score.staleReason} />}
+            </div>
+            <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <h1 className="num text-4xl font-semibold tracking-tight sm:text-5xl">{stock.ticker}</h1>
+              <span className="text-lg text-fg2">{stock.name}</span>
+            </div>
+            <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <span className="num text-3xl font-medium">{priceText(quote?.price)}</span>
+              <span className="num text-lg font-medium" style={{ color: changeColor(quote?.changePct) }}>
+                {quote && quote.changePct !== 0 && <span aria-hidden>{quote.changePct > 0 ? "▲ " : "▼ "}</span>}
+                {pctText(quote?.changePct)}
+              </span>
+              {quote && <span className="text-xs text-fg3">as of {formatNyDateTime(quote.fetchedAt)}</span>}
+            </div>
+            {score ? (
+              <>
+                <p className="serif mt-5 max-w-3xl text-2xl leading-snug sm:text-[1.75rem]">&ldquo;{score.oneLineReason}&rdquo;</p>
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg3">
+                  <ConfidenceDot level={score.confidence} />
+                  <span>
+                    scored {formatNyDateTime(score.runAt)} · {score.model}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <p className="mt-5 text-sm text-fg2">Not scored yet.</p>
+            )}
+          </div>
+          {score && (
+            <div className="flex flex-col items-center lg:px-4">
+              <p className="eyebrow mb-2">Outlook</p>
+              <ScoreDial value={score.outlook} kind="Outlook" size={220} />
+            </div>
           )}
-          <details className="mt-3 text-sm">
-            <summary className="cursor-pointer text-accent">Factor exposures ({exposures.length})</summary>
-            <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+        </div>
+        <div className="relative grid gap-x-10 gap-y-6 border-t border-hair p-6 sm:px-8 lg:grid-cols-[1.1fr_1fr_auto] lg:items-center">
+          {score && (
+            <div>
+              <p className="eyebrow mb-3">What drives the score</p>
+              <div className="space-y-2.5">
+                <ScoreRow label="Market" kind="Market exposure" score={score.marketExposure} />
+                <ScoreRow label="News" score={score.news} />
+                <ScoreRow label="Technical" score={score.technical} />
+                <ScoreRow label="Earnings" score={score.earnings} />
+              </div>
+            </div>
+          )}
+          <div>
+            <p className="eyebrow mb-3">Outlook history, 90 days</p>
+            <ScoreHistory points={history} />
+          </div>
+          <div className="flex flex-wrap items-start gap-2 lg:flex-col lg:items-stretch">
+            <Link href={`/team?ticker=${encodeURIComponent(stock.ticker)}`} className="btn btn-primary" style={{ color: "#0a0f24" }}>
+              Run agent team on {stock.ticker}
+            </Link>
+            <RemoveStockButton ticker={stock.ticker} />
+          </div>
+        </div>
+        {exposures.length > 0 && (
+          <details className="relative border-t border-hair px-6 py-4 text-sm sm:px-8">
+            <summary className="cursor-pointer text-fg2 hover:text-fg">
+              Factor exposures <span className="num text-fg3">{exposures.length}</span>
+            </summary>
+            <ul className="mt-4 grid gap-x-10 gap-y-3 sm:grid-cols-2">
               {exposures.map((e) => (
                 <li key={e.factor}>
-                  <span className="num">{e.weight.toFixed(1)}</span> {e.factor}
-                  {e.reason && <span className="text-xs text-fg2"> · {e.reason}</span>}
+                  <div className="flex items-center gap-3">
+                    <span className="w-36 shrink-0 truncate">{e.factor}</span>
+                    <span aria-hidden className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
+                      <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.min(1, Math.max(0, e.weight)) * 100}%` }} />
+                    </span>
+                    <span className="num w-8 shrink-0 text-right text-xs">{e.weight.toFixed(1)}</span>
+                  </div>
+                  {e.reason && <p className="mt-1 text-xs text-fg3">{e.reason}</p>}
                 </li>
               ))}
             </ul>
           </details>
-        </div>
-        <div className="flex flex-col items-end gap-3">
-          {score && <ScoreBadge score={score.outlook} size="lg" />}
-          <div className="w-56">
-            <p className="text-right text-xs text-fg2">Outlook history (90 days)</p>
-            <ScoreHistory points={history} />
-          </div>
-          <Link href={`/team?ticker=${encodeURIComponent(stock.ticker)}`} className="text-sm">
-            Run agent team on {stock.ticker}
-          </Link>
-          <RemoveStockButton ticker={stock.ticker} />
-        </div>
+        )}
       </section>
 
       <StockTabs
+        counts={{ News: news.length }}
         panels={{
           Analysis: <AnalysisPanel ticker={stock.ticker} initial={analysis} claudeConfigured={configured} />,
           Chart: <PriceChart ticker={stock.ticker} />,
@@ -111,25 +151,44 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
           Fundamentals: <FundamentalsPanel ticker={stock.ticker} />,
           Earnings: (
             <div className="space-y-4">
-              <div className="card p-4">
-                <p className="text-sm">
-                  Next report: <span className="num">{earn.nextReportDate ?? "not announced"}</span>
-                </p>
-                {earn.summary && <p className="mt-2 text-sm text-fg2">{earn.summary}</p>}
-                {earn.earningsScore !== null && (
-                  <p className="mt-2">
-                    <SubScoreChip label="Earnings sub-score" score={earn.earningsScore} />
-                  </p>
-                )}
-              </div>
+              <dl className="grid gap-3 sm:grid-cols-3">
+                <div className="card p-5">
+                  <dt className="eyebrow">Next report</dt>
+                  <dd className="num mt-2 text-2xl font-semibold">{earn.nextReportDate ?? <span className="text-fg3">not announced</span>}</dd>
+                </div>
+                <div className="card p-5">
+                  <dt className="eyebrow">Beat estimates</dt>
+                  <dd className="num mt-2 text-2xl font-semibold">
+                    {beats.length ? (
+                      <>
+                        {beatCount} <span className="font-sans text-base font-normal text-fg2">of {beats.length} quarters</span>
+                      </>
+                    ) : (
+                      <span className="text-fg3">n/a</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="card p-5">
+                  <dt className="eyebrow">Latest EPS surprise</dt>
+                  <dd className="num mt-2 text-2xl font-semibold" style={{ color: lastSurprise === null ? undefined : lastSurprise >= 0 ? "var(--pos-mid)" : "var(--neg-mid)" }}>
+                    {lastSurprise === null ? <span className="text-fg3">n/a</span> : `${lastSurprise >= 0 ? "+" : ""}${lastSurprise.toFixed(1)}%`}
+                  </dd>
+                </div>
+              </dl>
+              {(earn.summary || earn.earningsScore !== null) && (
+                <div className="card flex flex-wrap items-center justify-between gap-4 p-5">
+                  {earn.summary && <p className="max-w-3xl text-sm leading-relaxed text-fg2">{earn.summary}</p>}
+                  {earn.earningsScore !== null && <SubScoreChip label="Earnings sub-score" score={earn.earningsScore} />}
+                </div>
+              )}
               {earn.history.length ? (
                 <>
-                  <div className="card p-4">
-                    <h3 className="text-sm font-semibold">EPS, actual vs estimate</h3>
+                  <div className="card p-5">
+                    <h3 className="eyebrow mb-4">EPS, actual vs estimate</h3>
                     <EarningsBars quarters={earn.history} />
                   </div>
-                  <div className="card p-4">
-                    <h3 className="text-sm font-semibold">Last 8 quarters</h3>
+                  <div className="card p-5">
+                    <h3 className="eyebrow mb-4">Last 8 quarters</h3>
                     <EarningsTable quarters={earn.history} />
                   </div>
                 </>

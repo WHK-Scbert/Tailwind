@@ -1,51 +1,55 @@
 import Link from "next/link";
 import type { PortfolioItem } from "@/lib/queries";
-import { changeColor, pctText, priceText, timeAgo } from "@/lib/ui";
+import { changeColor, pctText, priceText, scoreHue, timeAgo } from "@/lib/ui";
 import { ConfidenceDot } from "./ConfidenceDot";
-import { ScoreBadge, SubScoreChip } from "./ScoreBadge";
+import { ScoreRow } from "./Score";
+import { ScoreBadge } from "./ScoreBadge";
 import { Sparkline } from "./Sparkline";
 import { StaleTag } from "./StaleTag";
 
 export function StockCard({ item, now }: { item: PortfolioItem; now: number }) {
   const { stock, quote, score, spark, isStale } = item;
+  const hue = score ? scoreHue(score.outlook) : "var(--text-3)";
   return (
-    <article className="card flex h-full flex-col p-4 hover:border-accent focus-within:border-accent">
-      <div className="flex items-start justify-between gap-2">
+    <article className="card card-hover relative flex h-full flex-col overflow-hidden p-5">
+      <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 h-44 w-44 rounded-full blur-2xl" style={{ background: `radial-gradient(closest-side, color-mix(in srgb, ${hue} 22%, transparent), transparent)` }} />
+      <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="num text-lg font-semibold leading-tight">
-            <Link href={`/stock/${encodeURIComponent(stock.ticker)}`} className="text-fg after:absolute after:inset-0 hover:underline" style={{ color: "var(--text)" }}>
+          <h3 className="num text-xl font-semibold leading-tight">
+            <Link href={`/stock/${encodeURIComponent(stock.ticker)}`} className="after:absolute after:inset-0 after:z-10" style={{ color: "var(--text)" }}>
               {stock.ticker}
             </Link>
           </h3>
-          <p className="truncate text-xs text-fg2" title={stock.name}>
+          <p className="mt-0.5 truncate text-xs text-fg2" title={stock.name}>
             {stock.name}
           </p>
         </div>
-        {score ? <ScoreBadge score={score.outlook} size="lg" /> : <span className="text-xs text-fg2">Not scored</span>}
+        {score ? <ScoreBadge score={score.outlook} size="lg" /> : <span className="pill">Not scored</span>}
       </div>
-      <div className="mt-2 flex items-baseline gap-3">
-        <span className="num text-base">{priceText(quote?.price)}</span>
-        <span className="num text-sm" style={{ color: changeColor(quote?.changePct) }}>
+      <div className="relative mt-4 flex items-baseline justify-between gap-3">
+        <span className="num text-2xl font-medium">{priceText(quote?.price)}</span>
+        <span className="num text-sm font-medium" style={{ color: changeColor(quote?.changePct) }}>
+          {quote && quote.changePct !== 0 && <span aria-hidden>{quote.changePct > 0 ? "▲ " : "▼ "}</span>}
           {pctText(quote?.changePct)}
         </span>
       </div>
-      <div className="mt-2">
+      <div className="relative -mx-5 mt-2">
         <Sparkline values={spark} label={`${stock.ticker} 30-day price trend`} />
       </div>
       {score && (
         <>
-          <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5">
-            <SubScoreChip label="Mkt" score={score.marketExposure} />
-            <SubScoreChip label="News" score={score.news} />
-            <SubScoreChip label="Tech" score={score.technical} />
-            <SubScoreChip label="Earn" score={score.earnings} />
+          <div className="mt-4 space-y-2">
+            <ScoreRow label="Market" kind="Market exposure" score={score.marketExposure} />
+            <ScoreRow label="News" score={score.news} />
+            <ScoreRow label="Technical" score={score.technical} />
+            <ScoreRow label="Earnings" score={score.earnings} />
           </div>
-          <p className="mt-3 text-sm leading-snug">&ldquo;{score.oneLineReason}&rdquo;</p>
+          <p className="serif mt-4 text-[1.0625rem] leading-snug text-fg">&ldquo;{score.oneLineReason}&rdquo;</p>
         </>
       )}
-      <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 text-[11px] text-fg2">
+      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-[11px] text-fg3">
         {score && <ConfidenceDot level={score.confidence} />}
-        {score && <span>as of {timeAgo(score.runAt, now)}</span>}
+        {score && <span>scored {timeAgo(score.runAt, now)}</span>}
         {isStale && <StaleTag reason={score?.staleReason} />}
       </div>
     </article>
