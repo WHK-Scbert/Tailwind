@@ -95,7 +95,7 @@ export const STUDY_DEFS: Record<StudyKind, StudyDef> = {
 };
 
 /** Colours handed out to new studies, in order. */
-export const STUDY_COLORS = ["#4c9aff", "#f59e0b", "#a78bfa", "#2dd4bf", "#f472b6", "#fb923c", "#a3e635", "#e879f9"];
+export const STUDY_COLORS = ["#8ea2ff", "#fbbf24", "#a78bfa", "#2dd4bf", "#f472b6", "#fb923c", "#a3e635", "#e879f9"];
 
 let seq = 0;
 export function newId(prefix: string) {
@@ -158,8 +158,8 @@ export interface StudyOutput {
   guides?: number[];
 }
 
-export const UP = "#22c55e";
-export const DOWN = "#ef4444";
+export const UP = "#34d399";
+export const DOWN = "#fb7185";
 
 /** Compute the series a study plots. Studies drawn by the canvas layer (structure, vrvp) return no plots. */
 export function computeStudy(study: Study, candles: Candle[]): StudyOutput {
@@ -197,7 +197,7 @@ export function computeStudy(study: Study, candles: Candle[]): StudyOutput {
         plots: [
           { key: "hist", label: "Hist", color: c, style: "histogram", values: m.histogram, colors: m.histogram.map((v) => (v === null ? null : (v >= 0 ? UP : DOWN) + "99")) },
           { key: "macd", label: "MACD", color: c, style: "line", values: m.macd },
-          { key: "signal", label: "Signal", color: "#f59e0b", style: "line", values: m.signal },
+          { key: "signal", label: "Signal", color: "#fbbf24", style: "line", values: m.signal },
         ],
         guides: [0],
       };

@@ -43,8 +43,8 @@ const RANGES: [string, number][] = [
   ["All", 0],
 ];
 const BARS_PER: Record<Timeframe, number> = { D: 1, W: 5, M: 21 };
-const DRAW_COLORS = ["#4c9aff", "#e6edf3", "#22c55e", "#ef4444", "#f59e0b", "#a78bfa", "#2dd4bf", "#f472b6"];
-const LEVEL_COLOR: Record<AiLevel["kind"], string> = { support: "#22c55e", resistance: "#ef4444", target: "#4c9aff", stop: "#f59e0b", pivot: "#8b9bad" };
+const DRAW_COLORS = ["#8ea2ff", "#eef2f7", "#34d399", "#fb7185", "#fbbf24", "#a78bfa", "#2dd4bf", "#f472b6"];
+const LEVEL_COLOR: Record<AiLevel["kind"], string> = { support: "#34d399", resistance: "#fb7185", target: "#8ea2ff", stop: "#fbbf24", pivot: "#8f9bad" };
 
 const SETTINGS_KEY = "mp.chart.settings.v1";
 const drawingsKey = (ticker: string) => `mp.chart.drawings.v1.${ticker}`;

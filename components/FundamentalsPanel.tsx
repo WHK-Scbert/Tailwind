@@ -27,16 +27,16 @@ const money = (n: number | null) => (n === null ? NA : `$${n.toLocaleString("en-
 
 function Section({ title, rows }: { title: string; rows: Row[] }) {
   return (
-    <section className="card overflow-x-auto p-4" aria-label={title}>
-      <h3 className="text-sm font-semibold">{title}</h3>
-      <table className="mt-2 w-full text-sm">
+    <section className="card overflow-x-auto p-5" aria-label={title}>
+      <h3 className="eyebrow mb-3">{title}</h3>
+      <table className="table">
         <tbody>
           {rows.map(([label, value, note]) => (
-            <tr key={label} className="border-t border-line">
-              <th scope="row" className="py-1.5 pr-3 text-left font-normal text-fg2">
+            <tr key={label}>
+              <th scope="row" className="font-normal text-fg2" style={{ fontWeight: 400 }}>
                 {label}
               </th>
-              <td className="num py-1.5 text-right" style={value === NA ? { color: "var(--text-2)" } : undefined}>
+              <td className="num text-right" style={value === NA ? { color: "var(--text-3)" } : undefined}>
                 {value}
                 {note && <span className="ml-2 font-sans text-xs text-fg2">{note}</span>}
               </td>
@@ -63,15 +63,15 @@ function Analyst({ a }: { a: Fundamentals["analyst"] }) {
   const pos = (v: number) => `${Math.min(100, Math.max(0, ((v - a.targetLow!) / (a.targetHigh! - a.targetLow!)) * 100))}%`;
   const nothing = a.recommendation === null && a.targetMean === null && !total;
   return (
-    <section className="card p-4 lg:col-span-2" aria-label="Analyst consensus">
-      <h3 className="text-sm font-semibold">Analyst consensus</h3>
+    <section className="card p-5 lg:col-span-2" aria-label="Analyst consensus">
+      <h3 className="eyebrow">Analyst consensus</h3>
       {nothing ? (
         <p className="mt-2 text-sm text-fg2">No analyst coverage reported.</p>
       ) : (
         <div className="mt-3 grid gap-6 md:grid-cols-2">
           <div>
             <p className="text-sm">
-              <span className="font-medium capitalize">{a.recommendation?.replace(/_/g, " ") ?? "No rating"}</span>
+              <span className="serif mr-1 text-2xl capitalize">{a.recommendation?.replace(/_/g, " ") ?? "No rating"}</span>
               {a.recommendationMean !== null && (
                 <span className="text-fg2">
                   {" "}
@@ -159,7 +159,7 @@ export function FundamentalsPanel({ ticker }: { ticker: string }) {
     return (
       <div className="grid gap-4 lg:grid-cols-2">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="card p-4">
+          <div key={i} className="card p-5">
             <Skeleton lines={5} />
           </div>
         ))}
@@ -175,7 +175,7 @@ export function FundamentalsPanel({ ticker }: { ticker: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg2">
         <p>
           {data.source === "sample" ? (
-            <span className="rounded border px-1.5 py-0.5" style={{ borderColor: "var(--warn)", color: "var(--warn)" }}>
+            <span className="pill" style={{ "--tone": "var(--warn)" } as React.CSSProperties}>
               Sample data: made-up figures for offline mode
             </span>
           ) : (

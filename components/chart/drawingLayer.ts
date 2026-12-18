@@ -27,10 +27,10 @@ export interface Hit {
   handle: number | null;
 }
 
-const UP = "#22c55e";
-const DOWN = "#ef4444";
+const UP = "#34d399";
+const DOWN = "#fb7185";
 const FONT = '11px "JetBrains Mono Variable", ui-monospace, monospace';
-const FIB_COLORS = ["#8b9bad", "#ef4444", "#f59e0b", "#22c55e", "#2dd4bf", "#4c9aff", "#8b9bad", "#a78bfa", "#f472b6"];
+const FIB_COLORS = ["#8f9bad", "#fb7185", "#fbbf24", "#34d399", "#2dd4bf", "#8ea2ff", "#8f9bad", "#a78bfa", "#f472b6"];
 const HIT = 6;
 
 interface Projector {
@@ -246,7 +246,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (box) {
       const tw = ctx.measureText(text).width + 8;
       const bx = align === "center" ? x - tw / 2 : align === "right" ? x - tw + 4 : x - 4;
-      ctx.fillStyle = "rgba(11,15,20,0.82)";
+      ctx.fillStyle = "rgba(6,8,13,0.82)";
       ctx.fillRect(bx, y - 8, tw, 16);
     }
     ctx.fillStyle = color;
@@ -317,7 +317,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       for (const q of pts) {
         ctx.beginPath();
         ctx.arc(q.x, q.y, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = "#0b0f14";
+        ctx.fillStyle = "#06080d";
         ctx.fill();
         ctx.lineWidth = 2;
         ctx.strokeStyle = d.color;
@@ -418,13 +418,13 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (!profile || x2 - x1 < 4) return;
     this.paintProfileBars(ctx, p, profile, x1, x2 - x1, 1);
     const y = p.y(profile.poc);
-    ctx.strokeStyle = "#f59e0b";
+    ctx.strokeStyle = "#fbbf24";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(x1, y);
     ctx.lineTo(x2, y);
     ctx.stroke();
-    this.label(ctx, `POC ${fmt(profile.poc)} · ${fmtVol(profile.total)}`, x1 + 4, y - 9, "#f59e0b", "left", true);
+    this.label(ctx, `POC ${fmt(profile.poc)} · ${fmtVol(profile.total)}`, x1 + 4, y - 9, "#fbbf24", "left", true);
   }
 
   private paintVisibleProfile(ctx: CanvasRenderingContext2D, p: Projector, rows: number) {
@@ -440,7 +440,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     if (!profile) return;
     this.paintProfileBars(ctx, p, profile, p.w, p.w * 0.28, -1);
     const y = p.y(profile.poc);
-    ctx.strokeStyle = "#f59e0b";
+    ctx.strokeStyle = "#fbbf24";
     ctx.lineWidth = 1;
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
@@ -448,9 +448,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     ctx.lineTo(p.w, y);
     ctx.stroke();
     ctx.setLineDash([]);
-    this.label(ctx, `POC ${fmt(profile.poc)}`, p.w - 6, y - 9, "#f59e0b", "right", true);
-    this.label(ctx, `VAH ${fmt(profile.valueAreaHigh)}`, p.w - 6, p.y(profile.valueAreaHigh), "#8b9bad", "right", true);
-    this.label(ctx, `VAL ${fmt(profile.valueAreaLow)}`, p.w - 6, p.y(profile.valueAreaLow), "#8b9bad", "right", true);
+    this.label(ctx, `POC ${fmt(profile.poc)}`, p.w - 6, y - 9, "#fbbf24", "right", true);
+    this.label(ctx, `VAH ${fmt(profile.valueAreaHigh)}`, p.w - 6, p.y(profile.valueAreaHigh), "#8f9bad", "right", true);
+    this.label(ctx, `VAL ${fmt(profile.valueAreaLow)}`, p.w - 6, p.y(profile.valueAreaLow), "#8f9bad", "right", true);
   }
 
   private paintStructure(ctx: CanvasRenderingContext2D, p: Projector, ms: MarketStructure) {
@@ -482,14 +482,14 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     for (const s of [ms.openHigh, ms.openLow]) {
       if (!s) continue;
       const y = p.y(s.price);
-      ctx.strokeStyle = "#8b9bad";
+      ctx.strokeStyle = "#8f9bad";
       ctx.setLineDash([1, 4]);
       ctx.beginPath();
       ctx.moveTo(p.xi(s.index), y);
       ctx.lineTo(p.w, y);
       ctx.stroke();
       ctx.setLineDash([]);
-      this.label(ctx, `${s.kind === "high" ? "Swing high" : "Swing low"} ${fmt(s.price)}`, p.w - 6, y + (s.kind === "high" ? -9 : 9), "#8b9bad", "right");
+      this.label(ctx, `${s.kind === "high" ? "Swing high" : "Swing low"} ${fmt(s.price)}`, p.w - 6, y + (s.kind === "high" ? -9 : 9), "#8f9bad", "right");
     }
   }
 }

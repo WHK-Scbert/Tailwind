@@ -81,7 +81,7 @@ export function AnalysisPanel({ ticker, initial, claudeConfigured }: { ticker: s
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-fg2">
+        <p className="text-xs text-fg3">
           {stored ? (
             <>
               Written by {stored.model} · {formatNyDateTime(stored.runAt)}
@@ -102,42 +102,49 @@ export function AnalysisPanel({ ticker, initial, claudeConfigured }: { ticker: s
       )}
       {view && (
         <div className="grid gap-4 lg:grid-cols-2" aria-live={running ? "polite" : undefined}>
-          <section className="card p-4 lg:col-span-2">
-            <h3 className="text-sm font-semibold">Thesis today</h3>
-            <p className="mt-2 leading-relaxed">{view.thesis_today}</p>
+          <section className="card relative overflow-hidden p-6 sm:p-8 lg:col-span-2">
+            <div aria-hidden className="pointer-events-none absolute -left-24 -top-32 h-72 w-72 rounded-full blur-3xl" style={{ background: "radial-gradient(closest-side, rgba(142,162,255,0.2), transparent)" }} />
+            <h3 className="eyebrow relative">Thesis today</h3>
+            <p className="serif relative mt-3 max-w-4xl text-2xl leading-snug sm:text-[1.75rem]">{view.thesis_today}</p>
           </section>
-          <section className="card p-4 lg:col-span-2">
-            <h3 className="text-sm font-semibold">How today&apos;s factor scores bear on this stock</h3>
-            <ul className="mt-2 space-y-2 text-sm">
+          <PointList title="Bull points" items={view.bull_points} color="var(--pos-mid)" mark="▲" />
+          <PointList title="Bear points" items={view.bear_points} color="var(--neg-mid)" mark="▼" />
+          <section className="card p-5 sm:p-6">
+            <h3 className="eyebrow">How today&apos;s factor scores bear on this stock</h3>
+            <ul className="mt-3 divide-y divide-[var(--hairline)] text-sm">
               {(view.factor_links ?? []).map((f, i) => (
-                <li key={i}>
-                  <span className="font-medium">{f.factor}</span>: <span className="text-fg2">{f.effect}</span>
+                <li key={i} className="grid gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[9rem_1fr]">
+                  <span className="font-medium">{f.factor}</span>
+                  <span className="leading-relaxed text-fg2">{f.effect}</span>
                 </li>
               ))}
+              {!view.factor_links?.length && <li className="text-fg3">None.</li>}
             </ul>
           </section>
-          <PointList title="Bull points" items={view.bull_points} color="var(--pos-mid)" />
-          <PointList title="Bear points" items={view.bear_points} color="var(--neg-mid)" />
-          <div className="lg:col-span-2">
-            <PointList title="What to watch next" items={view.watch_next} color="var(--accent)" />
-          </div>
+          <PointList title="What to watch next" items={view.watch_next} color="var(--accent)" numbered />
         </div>
       )}
     </div>
   );
 }
 
-function PointList({ title, items, color }: { title: string; items?: string[]; color: string }) {
+function PointList({ title, items, color, mark, numbered }: { title: string; items?: string[]; color: string; mark?: string; numbered?: boolean }) {
   return (
-    <section className="card p-4">
-      <h3 className="text-sm font-semibold">{title}</h3>
-      <ul className="mt-2 space-y-2 text-sm">
+    <section className="card relative overflow-hidden p-5 sm:p-6">
+      <span aria-hidden className="absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, ${color}, transparent 70%)` }} />
+      <h3 className="eyebrow" style={{ color }}>
+        {title}
+      </h3>
+      <ul className="mt-3 space-y-3 text-sm leading-relaxed">
         {(items ?? []).map((p, i) => (
-          <li key={i} className="border-l-2 pl-3" style={{ borderColor: color }}>
-            {p}
+          <li key={i} className="flex gap-3">
+            <span aria-hidden className="num mt-0.5 w-5 shrink-0 text-xs" style={{ color }}>
+              {numbered ? String(i + 1).padStart(2, "0") : mark}
+            </span>
+            <span>{p}</span>
           </li>
         ))}
-        {!items?.length && <li className="text-fg2">None.</li>}
+        {!items?.length && <li className="text-fg3">None.</li>}
       </ul>
     </section>
   );

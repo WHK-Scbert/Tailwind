@@ -99,18 +99,21 @@ export function ChatPanel({ ticker, claudeConfigured }: { ticker: string; claude
 
   const busy = pending !== null;
   return (
-    <section className="card flex flex-col" aria-label={`Ask Claude about ${ticker}`}>
-      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <h3 className="text-sm font-semibold">Ask Claude about {ticker}</h3>
+    <section className="card mx-auto flex max-w-4xl flex-col overflow-hidden" aria-label={`Ask Claude about ${ticker}`}>
+      <div className="flex items-center justify-between gap-2 border-b border-hair px-5 py-3.5">
+        <h3 className="flex items-center gap-2.5 text-sm font-semibold">
+          <Spark />
+          Ask Claude about <span className="num">{ticker}</span>
+        </h3>
         {messages.length > 0 && (
           <button className="text-xs text-fg2 hover:text-fg" onClick={clear}>
             Clear chat
           </button>
         )}
       </div>
-      <div ref={scroller} className="flex h-[26rem] flex-col gap-3 overflow-y-auto p-4" aria-live="polite">
+      <div ref={scroller} className="flex h-[30rem] flex-col gap-4 overflow-y-auto p-5" aria-live="polite">
         {!claudeConfigured && (
-          <div role="alert" className="rounded-[10px] border p-3 text-sm" style={{ borderColor: "var(--warn)" }}>
+          <div role="alert" className="rounded-xl border p-4 text-sm" style={{ borderColor: "color-mix(in srgb, var(--warn) 45%, transparent)", background: "color-mix(in srgb, var(--warn) 7%, transparent)" }}>
             <p className="font-medium">Claude is not configured</p>
             <p className="mt-1 text-fg2">
               Add <code className="num">ANTHROPIC_API_KEY</code> to <code className="num">.env.local</code> (or your hosting environment) and restart to use the chat.
@@ -118,11 +121,12 @@ export function ChatPanel({ ticker, claudeConfigured }: { ticker: string; claude
           </div>
         )}
         {messages.length === 0 && !busy && (
-          <div className="my-auto space-y-3">
+          <div className="m-auto max-w-xl space-y-4 text-center">
+            <p className="serif text-3xl">What do you want to know?</p>
             <p className="text-sm text-fg2">
               Ask anything about this stock. Claude answers from the data on this page: quote, scores, technicals, earnings, news and fundamentals.
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap justify-center gap-2">
               {SUGGESTIONS.map((s) => (
                 <button key={s} className="btn rounded-full text-xs" disabled={!claudeConfigured} onClick={() => send(s)}>
                   {s}
@@ -138,14 +142,14 @@ export function ChatPanel({ ticker, claudeConfigured }: { ticker: string; claude
         {err && <ErrorState err={err} onRetry={() => retry()} onConfirm={() => retry(true)} />}
       </div>
       <form
-        className="flex gap-2 border-t border-line p-3"
+        className="flex gap-2 border-t border-hair p-3.5"
         onSubmit={(e) => {
           e.preventDefault();
           send(draft);
         }}
       >
         <input
-          className="input min-w-0 flex-1 text-sm"
+          className="input min-w-0 flex-1 py-2.5 text-sm"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={CHAT_MAX_USER_CHARS}
@@ -163,22 +167,35 @@ export function ChatPanel({ ticker, claudeConfigured }: { ticker: string; claude
           </button>
         )}
       </form>
-      <p className="border-t border-line px-4 py-2 text-xs text-fg2">Analysis for education, not personal financial advice. Each question is a Claude API call and counts toward your monthly budget.</p>
+      <p className="border-t border-hair px-5 py-2.5 text-xs text-fg3">Analysis for education, not personal financial advice. Each question is a Claude API call and counts toward your monthly budget.</p>
     </section>
+  );
+}
+
+function Spark() {
+  return (
+    <span aria-hidden className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" style={{ background: "linear-gradient(135deg, rgba(142,162,255,0.3), rgba(94,234,212,0.2))", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.14)" }}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--text)">
+        <path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z" />
+      </svg>
+    </span>
   );
 }
 
 function Bubble({ msg }: { msg: ChatMessage }) {
   if (msg.role === "user") {
     return (
-      <div className="ml-8 max-w-[85%] self-end whitespace-pre-wrap rounded-[10px] rounded-br-sm px-3 py-2 text-sm" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+      <div className="ml-8 max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-md px-4 py-2.5 text-sm" style={{ background: "color-mix(in srgb, var(--accent) 22%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent)" }}>
         {msg.content}
       </div>
     );
   }
   return (
-    <div className="mr-4 max-w-full self-start">
-      <Markdown>{msg.content}</Markdown>
+    <div className="flex max-w-full gap-3 self-start">
+      <Spark />
+      <div className="min-w-0 pt-0.5">
+        <Markdown>{msg.content}</Markdown>
+      </div>
     </div>
   );
 }

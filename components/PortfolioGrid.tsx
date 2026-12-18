@@ -3,9 +3,15 @@ import { useMemo, useState } from "react";
 import type { PortfolioItem } from "@/lib/queries";
 import { StockCard } from "./StockCard";
 import { AddStockModal } from "./AddStockModal";
-import { EmptyState } from "./States";
+import { SectionHead } from "./PageHeader";
 
 type SortKey = "manual" | "outlook" | "change" | "alpha";
+const SORTS: [SortKey, string][] = [
+  ["manual", "My order"],
+  ["outlook", "Outlook"],
+  ["change", "Day change"],
+  ["alpha", "A to Z"],
+];
 
 export function PortfolioGrid({ items, now, claudeConfigured }: { items: PortfolioItem[]; now: number; claudeConfigured: boolean }) {
   const [sort, setSort] = useState<SortKey>("manual");
@@ -19,31 +25,34 @@ export function PortfolioGrid({ items, now, claudeConfigured }: { items: Portfol
   }, [items, sort]);
   return (
     <section aria-labelledby="pf-h">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="pf-h" className="text-xs font-semibold uppercase tracking-widest text-fg2">
-          My portfolio
-        </h2>
-        <div className="flex items-center gap-2">
+      <SectionHead id="pf-h" title="My portfolio" hint={items.length ? `${items.length} ${items.length === 1 ? "stock" : "stocks"}` : undefined}>
+        <div className="flex flex-wrap items-center gap-2">
+          {items.length > 1 && (
+            <div className="seg" role="group" aria-label="Sort portfolio">
+              {SORTS.map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <button className="btn btn-primary" onClick={() => setAdding(true)}>
-            + Add stock
+            <span aria-hidden>+</span> Add stock
           </button>
-          <label className="flex items-center gap-2 text-sm text-fg2">
-            Sort
-            <select className="input py-1" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-              <option value="manual">Manual order</option>
-              <option value="outlook">Outlook score</option>
-              <option value="change">Day change</option>
-              <option value="alpha">A to Z</option>
-            </select>
-          </label>
         </div>
-      </div>
+      </SectionHead>
       {sorted.length === 0 ? (
-        <EmptyState title="No stocks yet">Add a ticker to start tracking it.</EmptyState>
+        <div className="card flex flex-col items-center px-6 py-14 text-center">
+          <p className="serif text-3xl">No stocks yet</p>
+          <p className="mt-2 max-w-md text-sm text-fg2">Add a ticker and Market Pulse starts tracking its price, news and earnings, and scores its outlook from −5 to +5.</p>
+          <button className="btn btn-primary mt-5" onClick={() => setAdding(true)}>
+            <span aria-hidden>+</span> Add your first stock
+          </button>
+        </div>
       ) : (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {sorted.map((it) => (
-            <li key={it.stock.id} className="relative">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {sorted.map((it, i) => (
+            <li key={it.stock.id} className="rise" style={{ "--i": i } as React.CSSProperties}>
               <StockCard item={it} now={now} />
             </li>
           ))}

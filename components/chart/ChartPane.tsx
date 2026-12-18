@@ -121,12 +121,12 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
   // Create the chart once.
   useEffect(() => {
     if (!box.current) return;
-    const border = css("--border", "#243040");
+    const border = css("--border", "#1f2733");
     const chart = createChart(box.current, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: css("--surface", "#131a22") },
-        textColor: css("--text-2", "#8b9bad"),
+        background: { type: ColorType.Solid, color: css("--surface", "#0c1017") },
+        textColor: css("--text-2", "#8f9bad"),
         fontFamily: "JetBrains Mono Variable, ui-monospace, monospace",
         fontSize: 11,
         panes: { separatorColor: border, separatorHoverColor: border + "aa", enableResize: true },
@@ -134,7 +134,7 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
         attributionLogo: false,
       },
       grid: { vertLines: { color: border + "40" }, horzLines: { color: border + "40" } },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { labelBackgroundColor: "#243040" }, horzLine: { labelBackgroundColor: "#243040" } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { labelBackgroundColor: "#1f2733" }, horzLine: { labelBackgroundColor: "#1f2733" } },
       rightPriceScale: { borderColor: border },
       timeScale: { borderColor: border, rightOffset: 6, minBarSpacing: 0.5 },
     });
@@ -171,9 +171,9 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
     mainRef.current = null;
     if (candles.length === 0) return;
 
-    const up = css("--pos-mid", "#22c55e");
-    const down = css("--neg-mid", "#ef4444");
-    const accent = css("--accent", "#4c9aff");
+    const up = css("--pos-mid", "#34d399");
+    const down = css("--neg-mid", "#fb7185");
+    const accent = css("--accent", "#8ea2ff");
     const add = <T extends ISeriesApi<SeriesType>>(s: T) => {
       seriesList.current.push(s);
       return s;
