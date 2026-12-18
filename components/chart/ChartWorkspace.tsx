@@ -16,6 +16,7 @@ import type { TimeMachineResult } from "@/lib/chart/timemachine";
 import type { Forecast } from "./ForecastOverlay";
 import { TimeMachinePanel, type PlanPrices } from "./TimeMachinePanel";
 import { BacktestPanel, type TradeMarker } from "./BacktestPanel";
+import { HoverName } from "./HoverName";
 
 /** "14:05" to "2:05 PM". */
 const clock12 = (t: string) => {
@@ -455,6 +456,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
       }
       aria-label={`${ticker} chart workspace`}
     >
+      <HoverName root={root} />
       {/* Top bar */}
       <div className="relative z-30 flex items-center gap-1 border-b border-line px-2 py-1">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
