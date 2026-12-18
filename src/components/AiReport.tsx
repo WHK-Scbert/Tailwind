@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { streamClaude } from "@/lib/client";
+import { getJson, streamClaude } from "@/lib/client";
 import { Markdown } from "./Markdown";
 import { Card } from "./ui";
 
@@ -9,11 +9,36 @@ export function AiReport({ symbol, onReport }: { symbol: string; onReport: (repo
   const [text, setText] = useState("");
   const [status, setStatus] = useState<"idle" | "running" | "done" | "error">("idle");
   const [error, setError] = useState("");
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const touched = useRef(false);
 
   useEffect(() => () => abort.current?.abort(), []);
 
+  // Show the last saved report for this stock, if the server keeps them.
+  useEffect(() => {
+    const ctrl = new AbortController();
+    getJson<{ reports: { content: string; createdAt: string }[] }>(
+      `/api/reports?symbol=${encodeURIComponent(symbol)}`,
+      ctrl.signal,
+    ).then(
+      ({ reports }) => {
+        const latest = reports[0];
+        if (!latest || touched.current) return;
+        setText(latest.content);
+        setSavedAt(latest.createdAt);
+        setStatus("done");
+        onReport(latest.content);
+      },
+      () => {}, // No saved report is not worth an error message.
+    );
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onReport is a state setter; load once per symbol.
+  }, [symbol]);
+
   const run = async () => {
+    touched.current = true;
+    setSavedAt(null);
     abort.current?.abort();
     const ctrl = (abort.current = new AbortController());
     setText("");
@@ -70,6 +95,12 @@ export function AiReport({ symbol, onReport }: { symbol: string; onReport: (repo
         )}
         {status === "running" && !text && (
           <p className="animate-pulse text-sm text-muted">Claude is reading the data and thinking… this can take a minute.</p>
+        )}
+        {savedAt && (
+          <p className="mb-3 text-xs text-muted">
+            Saved report from {new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.
+            Regenerate for a fresh read.
+          </p>
         )}
         {text && <Markdown>{text}</Markdown>}
         {status === "error" && (

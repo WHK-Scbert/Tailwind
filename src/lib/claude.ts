@@ -39,13 +39,15 @@ interface StreamOptions {
   messages: Anthropic.Beta.BetaMessageParam[];
   effort: "low" | "medium" | "high";
   signal?: AbortSignal;
+  /** Called with the full text once a reply finishes cleanly, before the stream ends. */
+  onComplete?: (text: string) => Promise<void>;
 }
 
 /**
  * Stream a Claude reply as newline-delimited JSON events:
  *   {"t":"text","v":"…"}  {"t":"error","v":"…"}  {"t":"done"}
  */
-export function streamReply({ snapshot, messages, effort, signal }: StreamOptions): Response {
+export function streamReply({ snapshot, messages, effort, signal, onComplete }: StreamOptions): Response {
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -78,6 +80,10 @@ export function streamReply({ snapshot, messages, effort, signal }: StreamOption
           send({ t: "error", v: "Claude declined to answer this request." });
         } else if (final.stop_reason === "max_tokens") {
           send({ t: "error", v: "The response was cut off because it hit the length limit." });
+        } else if (onComplete) {
+          const text = final.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+          // Saving is best-effort: the reader already has the reply, so a failure here must not turn it into an error.
+          if (text) await onComplete(text).catch((err) => console.error("onComplete failed:", err));
         }
         send({ t: "done" });
       } catch (err) {

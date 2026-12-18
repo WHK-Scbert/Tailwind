@@ -75,9 +75,12 @@ export async function streamClaude(
   return text;
 }
 
-/* ---------- Watchlist (localStorage) ---------- */
+/* ---------- Watchlist ---------- */
+// Kept in the database when the server has one (see /api/watchlist), so it follows you across
+// browsers. localStorage stays as the instant first paint, and as the only store without a database.
 
 const KEY = "tailwind.watchlist";
+const SYNCED_KEY = "tailwind.watchlist.synced";
 const EMPTY: string[] = [];
 let cachedRaw: string | null = null;
 let cachedList: string[] = EMPTY;
@@ -97,9 +100,57 @@ function read(): string[] {
   return cachedList;
 }
 
+function write(list: string[]) {
+  localStorage.setItem(KEY, JSON.stringify(list));
+  listeners.forEach((fn) => fn());
+}
+
+interface WatchlistResponse {
+  enabled: boolean;
+  symbols: string[];
+}
+
+async function send(method: "POST" | "DELETE", url: string, body?: unknown): Promise<WatchlistResponse> {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error ?? `Request failed (${res.status})`);
+  return data as WatchlistResponse;
+}
+
+/** Resolves to true when the server keeps the watchlist. Runs once per page load. */
+let serverSync: Promise<boolean> | null = null;
+
+function syncWithServer(): Promise<boolean> {
+  return (serverSync ??= (async () => {
+    let server = await getJson<WatchlistResponse>("/api/watchlist");
+    if (!server.enabled) return false;
+    // First contact from this browser: carry its existing list over. After that the database wins,
+    // so a symbol removed elsewhere is not resurrected from here.
+    if (!localStorage.getItem(SYNCED_KEY)) {
+      const localOnly = read().filter((s) => !server.symbols.includes(s));
+      if (localOnly.length) server = await send("POST", "/api/watchlist", { symbols: localOnly });
+      localStorage.setItem(SYNCED_KEY, "1");
+    }
+    write(server.symbols);
+    return true;
+  })().catch((err) => {
+    console.error("Watchlist sync failed:", err);
+    serverSync = null;
+    return false;
+  }));
+}
+
+/** Server writes run one at a time so quick toggles land in order. */
+let queue: Promise<unknown> = Promise.resolve();
+
 function subscribe(fn: () => void) {
   listeners.add(fn);
   window.addEventListener("storage", fn);
+  void syncWithServer();
   return () => {
     listeners.delete(fn);
     window.removeEventListener("storage", fn);
@@ -110,9 +161,22 @@ export function useWatchlist() {
   const symbols = useSyncExternalStore(subscribe, read, () => EMPTY);
   const toggle = useCallback((symbol: string) => {
     const current = read();
-    const next = current.includes(symbol) ? current.filter((s) => s !== symbol) : [...current, symbol];
-    localStorage.setItem(KEY, JSON.stringify(next));
-    listeners.forEach((fn) => fn());
+    const add = !current.includes(symbol);
+    write(add ? [...current, symbol] : current.filter((s) => s !== symbol));
+    queue = queue.then(async () => {
+      if (!(await syncWithServer())) return;
+      try {
+        const server = add
+          ? await send("POST", "/api/watchlist", { symbols: [symbol] })
+          : await send("DELETE", `/api/watchlist?symbol=${encodeURIComponent(symbol)}`);
+        write(server.symbols);
+      } catch (err) {
+        // Put the list back to what the database has rather than showing a change that didn't save.
+        console.error("Watchlist update failed:", err);
+        const server = await getJson<WatchlistResponse>("/api/watchlist").catch(() => null);
+        if (server?.enabled) write(server.symbols);
+      }
+    });
   }, []);
   return { symbols, toggle };
 }
