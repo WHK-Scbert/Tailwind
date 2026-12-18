@@ -51,9 +51,10 @@ Everything the app stores is in Postgres: the portfolio and factor weights, pric
   1. Create a project at neon.tech (the free plan is enough).
   2. Press **Connect**, keep **Connection pooling** on, and copy the connection string. It starts with `postgresql://` and has `-pooler` in the host name.
   3. Set it as `DATABASE_URL`: in `.env.local` for your computer, and in Vercel under Project, Settings, Environment Variables. Redeploy.
+     Or, on Vercel only: open the project's **Storage** tab, create a Neon database and connect it to the project. That sets `DATABASE_URL` for you (`POSTGRES_URL` is accepted too). Redeploy.
   4. Optional check from this folder: `npm run db:migrate` prints `Database ready: Postgres at ...` and the table list.
 
-Tables are created on first use, so there is no migration step. Settings shows which database is in use.
+Tables are created on first use, so there is no migration step. Settings shows which database is in use, and the landing page warns when a Vercel deployment has no database: each server instance then has its own empty copy, so a stock you add may not show on the next page load.
 
 Data from the earlier SQLite version (`data/market-pulse.db`) is not carried over. The file is left where it is.
 
