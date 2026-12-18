@@ -105,8 +105,19 @@ export function describeChatError(err: unknown): string {
  *   {"t":"text","v":"…"}  {"t":"error","v":"…"}  {"t":"done"}
  * Call getClient() and assertBudget() before this, so setup problems return a normal JSON error.
  */
-export function streamChatReply(opts: { client: Anthropic; snapshot: string; messages: ChatMessage[]; signal?: AbortSignal }): Response {
-  const { client, snapshot, messages, signal } = opts;
+export function streamChatReply(opts: {
+  client: Anthropic;
+  snapshot: string;
+  messages: ChatMessage[];
+  signal?: AbortSignal;
+  /** System instructions; defaults to the stock chat's. The chart analysis passes its own. */
+  instructions?: string;
+  /** Name the usage is logged under. */
+  job?: string;
+  /** XML tag the snapshot is wrapped in; the instructions refer to it by this name. */
+  dataTag?: string;
+}): Response {
+  const { client, snapshot, messages, signal, instructions = INSTRUCTIONS, job = "chat", dataTag = "market_data" } = opts;
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -125,9 +136,9 @@ export function streamChatReply(opts: { client: Anthropic; snapshot: string; mes
             thinking: { type: "adaptive" },
             output_config: { effort: "medium" },
             system: [
-              { type: "text", text: INSTRUCTIONS },
+              { type: "text", text: instructions },
               // Cache breakpoint after the snapshot: instructions + data are reused by follow-up questions.
-              { type: "text", text: `<market_data>\n${snapshot}\n</market_data>`, cache_control: { type: "ephemeral" } },
+              { type: "text", text: `<${dataTag}>\n${snapshot}\n</${dataTag}>`, cache_control: { type: "ephemeral" } },
             ],
             messages,
           },
@@ -135,7 +146,7 @@ export function streamChatReply(opts: { client: Anthropic; snapshot: string; mes
         );
         stream.on("text", (delta) => send({ t: "text", v: delta }));
         const msg = await stream.finalMessage();
-        logUsage("chat", CHAT_MODEL, usageFromResponse(msg.usage));
+        logUsage(job, CHAT_MODEL, usageFromResponse(msg.usage));
         if (msg.stop_reason === "refusal") {
           send({ t: "error", v: "Claude declined to answer this request. Try rephrasing the question." });
         } else if (msg.stop_reason === "max_tokens") {
