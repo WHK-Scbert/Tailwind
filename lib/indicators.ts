@@ -138,3 +138,33 @@ export function supportResistance(
 function round2(n: number) {
   return Math.round(n * 100) / 100;
 }
+
+/** Rolling population standard deviation of the last `period` values. */
+export function stdDev(values: number[], period = 20): Series {
+  const out: Series = new Array(values.length).fill(null);
+  if (period <= 1) return out;
+  const mean = sma(values, period);
+  for (let i = period - 1; i < values.length; i++) {
+    const m = mean[i] as number;
+    let v = 0;
+    for (let j = i - period + 1; j <= i; j++) v += (values[j] - m) ** 2;
+    out[i] = Math.sqrt(v / period);
+  }
+  return out;
+}
+
+/** Average True Range with Wilder smoothing. */
+export function atr(candles: { high: number; low: number; close: number }[], period = 14): Series {
+  const out: Series = new Array(candles.length).fill(null);
+  if (period <= 0 || candles.length <= period) return out;
+  const tr = candles.map((c, i) => (i === 0 ? c.high - c.low : Math.max(c.high - c.low, Math.abs(c.high - candles[i - 1].close), Math.abs(c.low - candles[i - 1].close))));
+  let prev = 0;
+  for (let i = 1; i <= period; i++) prev += tr[i];
+  prev /= period;
+  out[period] = prev;
+  for (let i = period + 1; i < candles.length; i++) {
+    prev = (prev * (period - 1) + tr[i]) / period;
+    out[i] = prev;
+  }
+  return out;
+}
