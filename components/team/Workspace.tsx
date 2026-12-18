@@ -103,7 +103,7 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
       <section aria-label="Team builder">
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1">
-            <label className="block text-xs font-semibold uppercase tracking-wider text-fg2" htmlFor="team-select">
+            <label className="eyebrow block" htmlFor="team-select">
               Team
             </label>
             <select id="team-select" className="input mt-1 w-full" value={team.id} disabled={busy || !ready} onChange={(e) => select(e.target.value)}>
@@ -134,13 +134,13 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
       </section>
 
       <section aria-label="Run" className="min-w-0">
-        <div className="card p-4">
-          <label className="block text-xs font-semibold uppercase tracking-wider text-fg2" htmlFor="goal">
+        <div className="card relative overflow-hidden p-5 sm:p-6">
+          <label className="eyebrow block" htmlFor="goal">
             Goal for {team.name}
           </label>
           <textarea
             id="goal"
-            className="input mt-2 w-full"
+            className="input mt-3 w-full text-[17px] leading-relaxed"
             rows={3}
             value={goal}
             maxLength={LIMITS.goalChars}
@@ -150,12 +150,12 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
           />
           <div className="mt-2 flex flex-wrap gap-2">
             {GOAL_EXAMPLES.map((g) => (
-              <button key={g} type="button" className="rounded-full border border-line px-3 py-1 text-left text-xs text-fg2 hover:border-accent" disabled={busy} onClick={() => setGoal(g)}>
+              <button key={g} type="button" className="pill cursor-pointer text-left hover:text-fg" style={{ whiteSpace: "normal", padding: "4px 12px" }} disabled={busy} onClick={() => setGoal(g)}>
                 {g}
               </button>
             ))}
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
+          <div className="mt-5 flex flex-wrap items-center gap-3">
             {busy ? (
               <button type="button" className="btn" onClick={stop}>
                 Stop
@@ -179,15 +179,23 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
           {run ? (
             <RunBoard run={run} team={boardTeam} />
           ) : (
-            <div className="rounded-[10px] border border-dashed border-line p-6 text-sm text-fg2">
-              <p className="font-medium" style={{ color: "var(--text)" }}>
-                How a run works
-              </p>
-              <ol className="mt-2 list-decimal space-y-1 pl-5">
-                <li>The lead agent reads your goal and gives each agent an assignment.</li>
-                <li>The agents work at the same time and report back.</li>
-                <li>The lead checks each report. Where data is missing, it sends that agent back with a new instruction.</li>
-                <li>When the lead has enough, it writes one briefing.</li>
+            <div>
+              <p className="eyebrow mb-3">How a run works</p>
+              <ol className="grid gap-3 sm:grid-cols-2">
+                {[
+                  ["Assign", "The lead agent reads your goal and gives each agent an assignment."],
+                  ["Research", "The agents work at the same time and report back."],
+                  ["Review", "The lead checks each report. Where data is missing, it sends that agent back with a new instruction."],
+                  ["Brief", "When the lead has enough, it writes one briefing."],
+                ].map(([title, text], i) => (
+                  <li key={title} className="card p-5">
+                    <span aria-hidden className="num text-xs text-fg3">
+                      {String(i + 1).padStart(2, "0")}
+                    </span>
+                    <p className="serif mt-1 text-2xl">{title}</p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-fg2">{text}</p>
+                  </li>
+                ))}
               </ol>
             </div>
           )}
@@ -195,10 +203,10 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
 
         {history.length > 0 && !busy && (
           <div className="mt-6">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-fg2">Past runs</h2>
-            <ul className="mt-2 divide-y divide-[var(--border)]">
+            <h2 className="eyebrow">Past runs</h2>
+            <ul className="card mt-3 divide-y divide-[var(--hairline)] px-5">
               {history.map((h) => (
-                <li key={h.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <li key={h.id} className="flex items-center justify-between gap-3 py-3 text-sm">
                   <button type="button" className="min-w-0 truncate text-left hover:underline" onClick={() => show(h)}>
                     {h.goal}
                   </button>

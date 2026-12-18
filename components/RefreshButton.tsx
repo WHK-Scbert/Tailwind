@@ -26,11 +26,15 @@ export function RefreshButton() {
     router.refresh();
   };
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex flex-col items-start gap-2">
       <button className="btn" onClick={() => run(false)} disabled={busy} aria-busy={busy}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={busy ? "animate-spin" : undefined}>
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+          <path d="M21 3v6h-6" />
+        </svg>
         {busy ? "Refreshing…" : "Refresh now"}
       </button>
-      {note && <p className="max-w-xs text-right text-xs text-fg2" role="status">{note}</p>}
+      {note && <p className="max-w-md text-xs text-fg2" role="status">{note}</p>}
       {err && (
         <div className="max-w-sm">
           <ErrorState err={err} onRetry={() => run(false)} onConfirm={() => run(true)} />

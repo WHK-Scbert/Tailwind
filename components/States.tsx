@@ -14,8 +14,8 @@ export function Skeleton({ className = "", lines = 3 }: { className?: string; li
 
 export function EmptyState({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="rounded-[10px] border border-dashed border-line p-6 text-center">
-      <p className="font-medium">{title}</p>
+    <div className="rounded-2xl border border-dashed border-hair px-6 py-10 text-center" style={{ borderColor: "var(--hairline-strong)" }}>
+      <p className="serif text-2xl">{title}</p>
       {children && <div className="mt-1 text-sm text-fg2">{children}</div>}
     </div>
   );
@@ -34,7 +34,7 @@ export function ErrorState({ err, onRetry, onConfirm }: { err: ApiErr; onRetry?:
   if (err.kind === "rate_limited" && err.retryAt) return <RateLimited retryAt={err.retryAt} onRetry={onRetry} />;
   if (err.kind === "budget") {
     return (
-      <div role="alert" className="rounded-[10px] border p-3 text-sm" style={{ borderColor: "var(--warn)" }}>
+      <div role="alert" className="rounded-xl border p-4 text-sm" style={{ borderColor: "color-mix(in srgb, var(--warn) 45%, transparent)", background: "color-mix(in srgb, var(--warn) 7%, transparent)" }}>
         <p>
           This month&apos;s estimated Claude cost is <span className="num">${err.monthToDateUsd?.toFixed(2)}</span>, past your{" "}
           <span className="num">${err.capUsd?.toFixed(2)}</span> cap.
@@ -48,7 +48,7 @@ export function ErrorState({ err, onRetry, onConfirm }: { err: ApiErr; onRetry?:
     );
   }
   return (
-    <div role="alert" className="rounded-[10px] border p-3 text-sm" style={{ borderColor: "var(--neg-mid)" }}>
+    <div role="alert" className="rounded-xl border p-4 text-sm" style={{ borderColor: "color-mix(in srgb, var(--neg-mid) 45%, transparent)", background: "color-mix(in srgb, var(--neg-mid) 7%, transparent)" }}>
       <p className="font-medium" style={{ color: "var(--neg-pale)" }}>
         {err.kind === "config" ? "Setup needed" : "Something failed"}
       </p>
@@ -73,7 +73,7 @@ export function RateLimited({ retryAt, onRetry }: { retryAt: string; onRetry?: (
     if (secs === 0 && onRetry) onRetry();
   }, [secs, onRetry]);
   return (
-    <div role="status" className="rounded-[10px] border p-3 text-sm" style={{ borderColor: "var(--warn)" }}>
+    <div role="status" className="rounded-xl border p-4 text-sm" style={{ borderColor: "color-mix(in srgb, var(--warn) 45%, transparent)", background: "color-mix(in srgb, var(--warn) 7%, transparent)" }}>
       The data provider is rate limiting requests. {secs > 0 ? <>Retrying in <span className="num">{secs}</span> s.</> : "Retrying now."}
     </div>
   );

@@ -39,9 +39,9 @@ export function TeamEditor({ team, onChange, disabled }: { team: TeamSpec; onCha
         <input id="team-name" className="input mt-1 w-full" value={team.name} maxLength={LIMITS.nameChars} disabled={locked} onChange={(e) => set({ name: e.target.value })} />
       </div>
 
-      <fieldset className="card p-3" disabled={locked}>
-        <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-fg2">Lead agent</legend>
-        <p className="text-xs text-fg2">Hands out the work, reads every report, sends agents back when data is missing, then writes the briefing.</p>
+      <fieldset className="card p-4" disabled={locked}>
+        <legend className="eyebrow float-left mb-2 w-full" style={{ color: "var(--accent)" }}>Lead agent</legend>
+        <p className="clear-both text-xs text-fg2">Hands out the work, reads every report, sends agents back when data is missing, then writes the briefing.</p>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           <div>
             <label className="block text-sm text-fg2" htmlFor="ceo-name">
@@ -104,9 +104,9 @@ export function TeamEditor({ team, onChange, disabled }: { team: TeamSpec; onCha
 
       <ol className="space-y-3">
         {team.agents.map((a, i) => (
-          <li key={a.id} className="card p-3">
+          <li key={a.id} className="card p-4">
             <div className="flex items-center gap-2">
-              <span className="num text-xs text-fg2">{i + 1}</span>
+              <span className="num inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.07] text-xs text-fg2">{i + 1}</span>
               <input
                 className="input w-full"
                 value={a.name}
