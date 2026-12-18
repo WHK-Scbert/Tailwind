@@ -225,6 +225,7 @@ export async function runStructured<T>(req: StructuredRequest<T>): Promise<Struc
     if (v.ok) return { data: v.data, model: cfg.model, attempts: attempt, costUsd: totalCost, webSources };
 
     lastErrors = v.errors;
+    console.warn(`[ai] ${req.job} attempt ${attempt} failed validation:`, v.errors.slice(0, 6).join(" | "));
     if (attempt === 1) {
       messages.push({ role: "assistant", content: text || "(no output)" });
       messages.push({
@@ -233,5 +234,6 @@ export async function runStructured<T>(req: StructuredRequest<T>): Promise<Struc
       });
     }
   }
-  throw new AiOutputError("Claude's output failed validation twice", lastErrors);
+  const first = lastErrors[0] ? ` (${lastErrors[0].slice(0, 200)})` : "";
+  throw new AiOutputError(`Claude's output failed validation twice${first}`, lastErrors);
 }

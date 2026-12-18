@@ -28,9 +28,14 @@ export interface CardContext {
   hash: string;
 }
 
+/**
+ * Semantic checks. Items citing an id that was not in the input, or the same id twice, are
+ * dropped first (in place), so a single mis-copied id does not fail the whole run.
+ */
 export function checkCard(d: StockCardScore, newsIds: Set<string>): string[] {
   const errors: string[] = [];
-  for (const n of d.news_items) if (!newsIds.has(n.id)) errors.push(`news_items contains id "${n.id}", which is not an input news id.`);
+  const seen = new Set<string>();
+  d.news_items = d.news_items.filter((n) => newsIds.has(n.id) && !seen.has(n.id) && seen.add(n.id));
   if (newsIds.size === 0 && d.news_score !== 0) errors.push("There is no company news, so news_score must be 0.");
   if (d.news_score !== 0 && !d.news_items.some((n) => newsIds.has(n.id) && n.sentiment !== "neutral")) {
     errors.push("news_score is non-zero but no input news item is rated positive or negative; link the score to the items behind it.");

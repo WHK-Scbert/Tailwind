@@ -26,10 +26,10 @@ export interface JobConfig {
 }
 
 export const JOBS: Record<JobName, JobConfig> = {
-  market_brief: { model: MODELS.sonnet, maxTokens: 1500, effort: "medium", thinking: { type: "between_tools" } },
-  stock_card: { model: MODELS.haiku, maxTokens: 500, effort: "low", thinking: { type: "disabled" } },
-  deep_analysis: { model: MODELS.sonnet, maxTokens: 2000, effort: "medium", thinking: { type: "between_tools" } },
-  exposures: { model: MODELS.haiku, maxTokens: 400, effort: "low", thinking: { type: "disabled" } },
+  market_brief: { model: MODELS.sonnet, maxTokens: 6000, effort: "medium", thinking: { type: "between_tools" } },
+  stock_card: { model: MODELS.haiku, maxTokens: 3000, effort: "low", thinking: { type: "disabled" } },
+  deep_analysis: { model: MODELS.sonnet, maxTokens: 4000, effort: "medium", thinking: { type: "between_tools" } },
+  exposures: { model: MODELS.haiku, maxTokens: 1500, effort: "low", thinking: { type: "disabled" } },
 };
 
 /** USD per million tokens. Cache writes (5-minute TTL) cost 1.25x input. Batch API is 50% off. */
@@ -81,4 +81,4 @@ export function estimateCostUsd(model: string, u: UsageNumbers, batch = false): 
 }
 
 /** Bump when a prompt changes so input hashes change and stored results are recomputed. */
-export const PROMPT_VERSION = "v2";
+export const PROMPT_VERSION = "v3";
