@@ -5,6 +5,7 @@
 //   npm run db:demo            then   npm run dev:demo
 import "./env";
 process.env.DATABASE_URL = process.env.DEMO_DATABASE_URL ?? "file:./data/demo.db";
+delete process.env.POSTGRES_URL; // never write sample data into a real database
 
 const { getDb, getDbHandle } = await import("../lib/db");
 const { setProvider } = await import("../lib/data/composite");

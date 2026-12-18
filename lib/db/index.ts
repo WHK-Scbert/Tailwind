@@ -30,8 +30,21 @@ export function onVercel() {
 const isPostgresUrl = (url: string | undefined): url is string => /^postgres(ql)?:\/\//i.test(url ?? "");
 
 /** True when the data is kept in a hosted Postgres (Neon) and so survives restarts and redeploys. */
+/**
+ * The Postgres connection string, if there is one. DATABASE_URL first; POSTGRES_URL is also
+ * accepted because Vercel's storage integrations can set it under that name.
+ */
+export function postgresUrl(): string | undefined {
+  return [process.env.DATABASE_URL, process.env.POSTGRES_URL].find(isPostgresUrl);
+}
+
 export function persistentDb() {
-  return isPostgresUrl(process.env.DATABASE_URL);
+  return postgresUrl() !== undefined;
+}
+
+/** On Vercel without Postgres each server instance has its own empty database in memory. */
+export function ephemeralDb() {
+  return onVercel() && !persistentDb();
 }
 
 /**
@@ -88,8 +101,8 @@ async function openPglite(file: string): Promise<DbHandle> {
 }
 
 export async function openDb(): Promise<DbHandle> {
-  const url = process.env.DATABASE_URL;
-  const handle = isPostgresUrl(url) ? await openPostgres(url) : await openPglite(resolveLocalDbPath(url));
+  const pg = postgresUrl();
+  const handle = pg ? await openPostgres(pg) : await openPglite(resolveLocalDbPath());
   await seedDefaults(handle.db);
   return handle;
 }
