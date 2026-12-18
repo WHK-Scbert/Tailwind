@@ -28,6 +28,7 @@ export function useTeamRun(onFinished: (run: RunState) => void) {
   const [run, setRun] = useState<RunState | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const confirmedRef = useRef(false);
+  const passwordRef = useRef("");
   const latest = useRef<RunState | null>(null);
 
   const update = useCallback((fn: (r: RunState) => RunState) => {
@@ -42,7 +43,7 @@ export function useTeamRun(onFinished: (run: RunState) => void) {
   const post = useCallback(async (url: string, body: Record<string, unknown>): Promise<Response> => {
     const signal = abortRef.current?.signal;
     const send = () =>
-      fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, confirm: confirmedRef.current }), signal });
+      fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...(passwordRef.current ? { "x-team-password": passwordRef.current } : {}) }, body: JSON.stringify({ ...body, confirm: confirmedRef.current }), signal });
     let res: Response;
     try {
       res = await send();
@@ -125,7 +126,8 @@ export function useTeamRun(onFinished: (run: RunState) => void) {
   );
 
   const start = useCallback(
-    async (team: TeamSpec, goal: string) => {
+    async (team: TeamSpec, goal: string, password = "") => {
+      passwordRef.current = password;
       abortRef.current?.abort();
       abortRef.current = new AbortController();
       confirmedRef.current = false;

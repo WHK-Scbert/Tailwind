@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { aiConfigured } from "@/lib/ai/client";
 import { PageHeader } from "@/components/PageHeader";
 import { Workspace } from "@/components/team/Workspace";
+import { teamLock } from "@/lib/team/access";
 import { sampleMode } from "@/lib/team/sample";
 import { LIMITS } from "@/lib/team/types";
 
@@ -32,7 +33,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
         </p>
       )}
       <div className="mt-8">
-        <Workspace claudeConfigured={configured || sample} initialGoal={initialGoal} />
+        <Workspace claudeConfigured={configured || sample} initialGoal={initialGoal} lock={teamLock()} />
       </div>
     </div>
   );

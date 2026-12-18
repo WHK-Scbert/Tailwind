@@ -46,7 +46,8 @@ function save(key: string, value: unknown) {
   }
 }
 
-export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured: boolean; initialGoal: string }) {
+export function Workspace({ claudeConfigured, initialGoal, lock = "open" }: { claudeConfigured: boolean; initialGoal: string; lock?: "open" | "password" | "unset" }) {
+  const [password, setPassword] = useState("");
   const [custom, setCustom] = useState<TeamSpec[]>([]);
   const [selectedId, setSelectedId] = useState(DEFAULT_TEAM.id);
   const [history, setHistory] = useState<RunState[]>([]);
@@ -211,7 +212,7 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
   };
 
   const missing = team.agents.filter((a) => !a.description.trim()).length;
-  const canRun = claudeConfigured && !busy && goal.trim().length > 0 && missing === 0;
+  const canRun = claudeConfigured && !busy && goal.trim().length > 0 && missing === 0 && lock !== "unset" && (lock === "open" || password.length > 0);
   const boardTeam = run?.team ?? team;
 
   return (
@@ -278,20 +279,38 @@ export function Workspace({ claudeConfigured, initialGoal }: { claudeConfigured:
               </button>
             ))}
           </div>
+          {lock === "password" && (
+            <label className="mt-5 block max-w-xs">
+              <span className="text-xs text-fg2">Agent team password</span>
+              <input
+                className="input mt-1 block w-full"
+                type="password"
+                autoComplete="off"
+                value={password}
+                disabled={busy}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && canRun && start(team, goal.trim(), password)}
+              />
+            </label>
+          )}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             {busy ? (
               <button type="button" className="btn" onClick={stop}>
                 Stop
               </button>
             ) : (
-              <button type="button" className="btn btn-primary" disabled={!canRun} onClick={() => start(team, goal.trim())}>
+              <button type="button" className="btn btn-primary" disabled={!canRun} onClick={() => start(team, goal.trim(), password)}>
                 Deploy {team.agents.length} agent{team.agents.length === 1 ? "" : "s"}
               </button>
             )}
             <span className="text-xs text-fg2">
               {!claudeConfigured
                 ? "Add ANTHROPIC_API_KEY to run a team."
-                : missing > 0
+                : lock === "unset"
+                  ? "Runs are locked: set TEAM_PASSWORD in this deployment's environment variables, then redeploy."
+                  : lock === "password" && !password
+                    ? "Type the agent team password to deploy."
+                    : missing > 0
                   ? `${missing} agent${missing === 1 ? " has" : "s have"} no description yet.`
                   : `Up to ${team.maxFollowUps} follow-up round${team.maxFollowUps === 1 ? "" : "s"}. A run usually takes a few minutes and uses your Claude budget.`}
             </span>

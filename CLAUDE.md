@@ -25,3 +25,4 @@ The design spec is the source of truth for behaviour. README.md lists where the 
 - Financial history comes from SEC filings (`lib/financials/edgar.ts`) and is cached in `doc_cache` (`lib/data/docCache.ts`), which also stores the earnings call summary and portfolio review. Use `data.sec.gov` and `efts.sec.gov` only: `www.sec.gov` refuses a generic User-Agent. Never put a person's name or email in the User-Agent in code.
 - The Radar page (`lib/radar.ts`) follows the landing page rule: database only, no provider or Claude calls.
 - `lib/financials/types.ts`, `lib/insights/types.ts`, `lib/valuation/dcf.ts` and `lib/dips.ts` are shared with client components, so they must not import server code.
+- Agent team runs need `TEAM_PASSWORD` (`lib/team/access.ts`), checked on the server in `readTeamBody` for every `/api/team` run route. On Vercel with the variable unset, runs are refused. Never put the password value in code: the repository is public.

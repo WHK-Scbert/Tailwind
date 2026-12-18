@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { assertBudget } from "../ai/budget";
 import { AiNotConfiguredError, aiConfigured } from "../ai/client";
 import { BadRequestError } from "../errors";
+import { assertTeamAccess, TeamAccessError } from "./access";
 import { TeamRefusalError, type TeamReports } from "./engine";
 import { sampleMode } from "./sample";
 import { LIMITS, sanitizeTeam, type StreamEvent, type TeamSpec } from "./types";
@@ -18,6 +19,7 @@ export interface TeamBody {
 
 /** Validates the parts every team request shares, and checks Claude is set up and within budget. */
 export async function readTeamBody(req: Request): Promise<TeamBody> {
+  assertTeamAccess(req);
   let raw: Record<string, unknown>;
   try {
     raw = (await req.json()) as Record<string, unknown>;
@@ -102,6 +104,7 @@ export function ndjson(work: (emit: (e: StreamEvent) => void) => Promise<void>) 
 
 /** JSON routes: turn Claude errors into the same shape the UI already understands. */
 export function teamJsonError(e: unknown): Response | null {
+  if (e instanceof TeamAccessError) return Response.json({ error: e.message, kind: "team_password" }, { status: 401 });
   if (e instanceof BadRequestError || e instanceof AiNotConfiguredError) return null; // handled by handleError
   const ev = errorEvent(e);
   if (ev.type !== "error" || ev.kind === "server") return null;

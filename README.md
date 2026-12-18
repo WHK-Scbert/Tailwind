@@ -71,6 +71,8 @@ How it is built: `lib/team/engine.ts` calls the Claude Messages API with Claude'
 
 Cost: every agent turn and every lead step is a Claude call, by default on Claude Opus 5.5. A run of the ready-made team with follow-ups can cost a few dollars. The page shows an estimate as it goes, and the monthly budget in Settings applies.
 
+Runs are protected by a second password, `TEAM_PASSWORD`. When it is set, the page asks for it before deploying agents and the server checks it on every step. On Vercel, runs are refused until it is set. Locally, leaving it unset asks nothing.
+
 ## Deploying to Vercel
 
 ```bash

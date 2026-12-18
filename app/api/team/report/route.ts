@@ -1,7 +1,7 @@
 import { handleError } from "@/lib/api";
 import { writeReport } from "@/lib/team/engine";
 import { sampleReport } from "@/lib/team/sample";
-import { ndjson, readReports, readTeamBody } from "@/lib/team/request";
+import { ndjson, readReports, readTeamBody, teamJsonError } from "@/lib/team/request";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -17,6 +17,6 @@ export async function POST(req: Request) {
       emit({ type: "done", text: result.text, sources: [], costUsd: result.costUsd });
     });
   } catch (e) {
-    return handleError(e);
+    return teamJsonError(e) ?? handleError(e);
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { assertTeamAccess, TEAM_PASSWORD_HEADER, TeamAccessError, teamLock } from "../lib/team/access";
 import { finalText, sourcesOf } from "@/lib/team/engine";
 import { DEFAULT_TEAM, LIMITS, sanitizeTeam } from "@/lib/team/types";
 
@@ -73,5 +74,25 @@ describe("reading an agent's turn", () => {
   it("treats a failed search (error object instead of a list) as no sources", () => {
     const failed = [{ type: "web_search_tool_result", tool_use_id: "s1", content: { type: "web_search_tool_result_error", error_code: "max_uses_exceeded" } }, { type: "text", text: "x", citations: null }] as unknown as Blocks;
     expect(sourcesOf(failed)).toEqual([]);
+  });
+});
+
+describe("agent team password", () => {
+  const req = (pw?: string) => new Request("http://x/api/team/plan", { method: "POST", headers: pw === undefined ? {} : { [TEAM_PASSWORD_HEADER]: pw } });
+  it("asks nothing locally when no password is set", () => {
+    expect(teamLock({})).toBe("open");
+    expect(() => assertTeamAccess(req(), {})).not.toThrow();
+  });
+  it("stays locked on Vercel until a password is set", () => {
+    expect(teamLock({ VERCEL: "1" })).toBe("unset");
+    expect(() => assertTeamAccess(req("anything"), { VERCEL: "1" })).toThrow(TeamAccessError);
+  });
+  it("accepts only the right password", () => {
+    const env = { TEAM_PASSWORD: "correct horse", VERCEL: "1" };
+    expect(teamLock(env)).toBe("password");
+    expect(() => assertTeamAccess(req("correct horse"), env)).not.toThrow();
+    expect(() => assertTeamAccess(req("correct"), env)).toThrow(TeamAccessError);
+    expect(() => assertTeamAccess(req(""), env)).toThrow(TeamAccessError);
+    expect(() => assertTeamAccess(req(), env)).toThrow(TeamAccessError);
   });
 });
