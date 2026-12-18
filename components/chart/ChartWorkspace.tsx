@@ -112,6 +112,7 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
   const [history, setHistory] = useState<{ past: Drawing[][]; future: Drawing[][] }>({ past: [], future: [] });
 
   const pane = useRef<ChartPaneHandle>(null);
+  const root = useRef<HTMLElement>(null);
   const drawingsRef = useRef(drawings);
   drawingsRef.current = drawings;
 
@@ -263,14 +264,16 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
     });
   };
 
+  // Full screen uses the browser's own full-screen mode, so it works whatever the page layout around the chart does.
   useEffect(() => {
-    if (!fullscreen) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [fullscreen]);
+    const onChange = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === root.current);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void root.current?.requestFullscreen?.().catch(() => undefined);
+  };
 
   // ----- keyboard -----
   useEffect(() => {
@@ -291,7 +294,6 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
           setEditing(null);
         } else if (tool) setTool(null);
         else if (selectedId) setSelectedId(null);
-        else if (fullscreen) setFullscreen(false);
       } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
         e.preventDefault();
         removeDrawing(selectedId);
@@ -307,7 +309,7 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, removeDrawing, menu, editing, tool, selectedId, fullscreen]);
+  }, [undo, redo, removeDrawing, menu, editing, tool, selectedId]);
 
   // ----- render -----
   if (err) return <ErrorState err={err} onRetry={load} />;
@@ -365,7 +367,8 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
 
   return (
     <section
-      className={fullscreen ? "fixed inset-0 z-50 flex flex-col bg-surface" : "card flex h-[720px] max-h-[88vh] min-h-[460px] flex-col overflow-hidden"}
+      ref={root}
+      className={fullscreen ? "flex h-screen w-screen flex-col bg-surface" : "card flex h-[720px] max-h-[88vh] min-h-[460px] flex-col overflow-hidden"}
       aria-label={`${ticker} chart workspace`}
     >
       {/* Top bar */}
@@ -412,7 +415,7 @@ export function ChartWorkspace({ ticker }: { ticker: string }) {
         <button className={ICON_BTN} onClick={screenshot} aria-label="Download chart image" title="Download chart image">
           <Icon name="camera" />
         </button>
-        <button className={ICON_BTN} onClick={() => setFullscreen((f) => !f)} aria-pressed={fullscreen} aria-label={fullscreen ? "Exit full screen" : "Full screen"} title={fullscreen ? "Exit full screen (Esc)" : "Full screen"}>
+        <button className={ICON_BTN} onClick={toggleFullscreen} aria-pressed={fullscreen} aria-label={fullscreen ? "Exit full screen" : "Full screen"} title={fullscreen ? "Exit full screen (Esc)" : "Full screen"}>
           <Icon name={fullscreen ? "collapse" : "expand"} />
         </button>
         <button className="btn btn-primary ml-1 h-8 shrink-0 whitespace-nowrap py-0" aria-pressed={aiOpen} onClick={() => setAiOpen((o) => !o)}>
