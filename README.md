@@ -1,0 +1,177 @@
+# Market Pulse
+
+A personal stock research dashboard. It keeps a portfolio of tickers, pulls prices, news and earnings into a local SQLite database, and asks Claude to turn the day's news into factor scores, card scores and an on-demand deep analysis.
+
+For personal research only. Scores are AI-generated readings of public data and may be wrong. Not financial advice.
+
+Built from `stock-analysis-site-design.md` (the "spec"). Section numbers below refer to it.
+
+## What you need
+
+- Node.js 20 or newer (tested on Node 22) and npm.
+- One key: a **Claude API key** (console.anthropic.com, API keys). Claude is the only paid service the app uses.
+- Market data comes from Yahoo Finance with no key. Finnhub and Twelve Data are optional.
+
+## Setup
+
+```bash
+npm install
+cp .env.example .env.local      # then paste your Claude key after ANTHROPIC_API_KEY=
+npm run db:migrate              # creates data/market-pulse.db and seeds the factor list
+npm run dev                     # http://localhost:3000
+```
+
+### Where the Claude API key goes
+
+- **On your computer:** in the file `.env.local` in this folder, on the line `ANTHROPIC_API_KEY=`. Restart `npm run dev` afterwards.
+- **On Vercel:** Project, Settings, Environment Variables. Add `ANTHROPIC_API_KEY` and `APP_PASSWORD`, then redeploy. Or from this folder: `vercel env add ANTHROPIC_API_KEY production`.
+
+The key is read only on the server and never sent to the browser.
+
+### `.env.local`
+
+| Variable | Needed | What it does |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Yes | Claude API key. |
+| `ANTHROPIC_USE_PROFILE` | Optional | Set to `1` to use an `ant auth login` sign-in on your own computer instead of a key. |
+| `DATABASE_URL` | Optional | Defaults to `file:./data/market-pulse.db`. Ignored on Vercel. |
+| `MONTHLY_AI_BUDGET_USD` | Optional | Monthly cap for estimated Claude cost (default 15). Can be changed in Settings. |
+| `APP_PASSWORD` | On Vercel | The browser asks for this password (any user name) before showing anything. |
+| `ALLOW_PUBLIC` | Optional | `1` lets a Vercel deployment run with no password. Anyone with the link can then spend your Claude key. |
+| `MARKET_DATA_PROVIDER` | Optional | Unset: Yahoo Finance. `finnhub`: Finnhub and Twelve Data (needs both keys below). `fixture`: offline sample data. |
+| `FINNHUB_API_KEY`, `TWELVEDATA_API_KEY` | Optional | Only for `MARKET_DATA_PROVIDER=finnhub`. |
+| `ENABLE_SCHEDULER` | Optional | `true` runs the cron jobs inside `npm run dev` / `npm start`. |
+
+## Agent team
+
+Open **Agent team** in the header.
+
+- A ready-made team, "Market research desk", can be run straight away: a news scout, a jobs and macro analyst, a fundamentals analyst and a risk analyst, led by a Chief Investment Officer.
+- To build your own, press **New team** or **Duplicate**. Choose how many agents to deploy (1 to 8) and describe what each one goes and gets, for example "Go get the news" and "Go get job data". Each agent can have its own Claude model and can be allowed to search the web.
+- Type a goal and press **Deploy**. The lead agent gives each agent an assignment, the agents work at the same time, and the lead reads every report. Where data is missing it sends that agent back with a new instruction, up to the number of follow-up rounds you set. Then it writes one briefing.
+- Teams and past runs are saved in your browser, not on the server.
+
+How it is built: `lib/team/engine.ts` calls the Claude Messages API with Claude's own web search and web fetch tools. The browser drives the run one step at a time (`/api/team/plan`, `/agent`, `/review`, `/report`), so no request runs longer than one agent's turn. If Claude declines a request, the API's fallback model is tried automatically.
+
+Cost: every agent turn and every lead step is a Claude call, by default on Claude Opus 5.5. A run of the ready-made team with follow-ups can cost a few dollars. The page shows an estimate as it goes, and the monthly budget in Settings applies.
+
+## Deploying to Vercel
+
+```bash
+vercel --prod
+```
+
+Then add `ANTHROPIC_API_KEY` and `APP_PASSWORD` as above and redeploy. Until `APP_PASSWORD` is set the deployment shows a "locked" message instead of the app.
+
+Limits on Vercel:
+
+- The SQLite database lives in temporary storage. The portfolio, scores, settings and the usage log are wiped whenever Vercel starts a fresh instance, so the budget cap is not reliable there. Set a spend limit in the Claude Console as well. Agent teams and their runs are not affected, because they are stored in the browser.
+- The scheduler does not run. Use the refresh buttons.
+- A single agent turn must finish within 5 minutes.
+
+### Scheduled jobs
+
+Either set `ENABLE_SCHEDULER=true` and keep `npm run dev` (or `npm start`) running, or run them in a second terminal with `npm run jobs`. Don't do both, or jobs run twice. All times are New York time:
+
+| Job | When (default) |
+|---|---|
+| Quotes | Every 15 minutes while the market is open |
+| Company and market news | Every 2 hours while the market is open; re-scores a stock when new news arrives |
+| Daily candles | 16:30 on weekdays |
+| Earnings and weekly profile refresh | 07:00 daily |
+| Market brief, then card scores | 09:00 and 12:30 on weekdays |
+| Nightly card scores (Batch API, 50% off) | 22:00 Sunday to Thursday; results collected every 30 minutes |
+
+Cron times can be changed in Settings.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server. |
+| `npm run build` / `npm start` | Production build and server. |
+| `npm test` | Unit tests: indicators, technical rule table, composite score, validators, cost estimate, rate limiter. |
+| `npm run typecheck` | TypeScript check. |
+| `npm run db:migrate` / `npm run db:seed` | Create tables / re-seed default factors and settings. |
+| `npm run fetch:ticker -- MSFT` | Adds one ticker and fetches quote, candles, news and earnings, then prints counts. |
+| `npm run jobs` | Runs the scheduler on its own. |
+| `npm run db:demo` | Builds `data/demo.db` with sample data (no keys, no network). |
+| `npm run dev:demo` | Starts the app on the sample database. |
+
+### Try it without any keys
+
+```bash
+npm install
+npm run dev:demo
+```
+
+This creates `data/demo.db` with six sample stocks (NVDA, JPM, XOM, AAPL, MSFT, UNH), made-up prices and headlines, a sample market brief and sample scores, all labelled "sample". Nothing is written by Claude, and the real database is not touched. Adding a ticker in demo mode works with made-up data; scoring falls back to code-only scores because Claude is not configured.
+
+## How it maps to the spec
+
+- **Pages (3):** landing page with market brief, factor chips and portfolio grid; stock detail page with Analysis, Chart, Technicals, Fundamentals, Earnings, News and Ask Claude tabs; add-stock modal with editable exposures; Settings with factors, weights, budget, schedules and the usage panel.
+- **Scoring (4):** factor scores from the brief; exposures per stock; composite outlook with the spec's weights and rounding (half away from zero); confidence rules; technical score from the rule table in `lib/scoring/technical.ts`.
+- **Market data (5):** `MarketDataProvider` with Yahoo Finance (default, no key) or Finnhub and Twelve Data behind a composite provider, a token bucket per provider, backoff on HTTP 429, and everything cached in SQLite. The landing page reads only from the database.
+- **Claude (6):** four jobs in `lib/ai/jobs/`, prompts in `lib/ai/prompts/`, schemas in `lib/ai/schemas.ts`, models and prices in `lib/ai/models.ts`. Every call is logged to `ai_usage` with an estimated cost.
+  - Inputs are hashed, so unchanged work is skipped.
+  - The system prompt is cached.
+  - The nightly pass uses the Batch API.
+  - The budget guard asks for confirmation on demand and drops scheduled jobs to once a day when over the cap.
+  - Web search for the brief is a Settings toggle, off by default, capped by `max_uses`.
+- **Validation:** after Zod, every result goes through checks that tie scores to the input:
+  - Each driver cites input news ids.
+  - Each non-zero factor score links to a driver.
+  - A non-zero news score needs a rated input headline.
+  - Factor names must match.
+
+  A failure is retried once with the errors listed. If it fails again, the previous result stays on screen with a stale tag.
+
+### Where it differs from the spec
+
+- **Structured output instead of a forced tool (6.2).** Claude Sonnet 5.5 rejects a forced `tool_choice`, so jobs use the API's structured outputs (`output_config.format`, built from the same Zod schemas) and still validate with Zod and the checks above.
+- **Models.** The spec named "Sonnet" and "Haiku". The app uses `claude-sonnet-5-5` for the brief and deep analysis, and `claude-haiku-5-5` for card scores and exposures. Thinking is turned off for these short jobs. Change them in `lib/ai/models.ts`.
+- **Additions:**
+  - `POST /api/stocks/[ticker]/score` re-scores one stock.
+  - `/api/factors` adds, renames and removes factors from Settings.
+  - The card job also writes the short earnings summary shown on the Earnings tab.
+  - A few extra columns: stale reasons, input hashes, evidence ids.
+  - Yahoo Finance as the default data source, a Fundamentals tab, an Ask Claude chat tab and agent teams. The chat and agent teams use `claude-opus-5-5` and stream free text.
+
+## What has and hasn't been tested
+
+Tested on 18 Dec 2026:
+
+- `npm run typecheck`, `npm test` and `npm run build` pass.
+- Yahoo Finance, live, for AAPL: quote, 5 years of candles, profile, earnings, news, symbol search and fundamentals. Adding AAPL through the app filled every section.
+- In a browser on the demo database: landing page, every stock tab, Settings, adding a ticker, and a full agent-team run on sample output (plan, four agents in parallel, one agent sent back, second review, briefing).
+- Without a Claude key, every Claude feature shows a clear "not configured" message.
+
+**Not tested:**
+
+- No call was made to Claude, because there was no key. That covers scoring jobs, the chat, and agent teams (streaming, web search, the lead agent's review, refusal fallback, cost figures). The first real run is the test.
+- Yahoo Finance from Vercel's servers. Yahoo is unofficial and may rate-limit or block hosted traffic.
+- Finnhub and Twelve Data (optional) were never called.
+
+**Limits and prices to confirm:**
+
+- Finnhub's free plan limits could not be confirmed (commonly reported as 60 calls a minute); the app stays under that at about 50 a minute. If an endpoint isn't on the free plan, that part fails on its own and the rest of the stock still loads (`npm run fetch:ticker` shows which part).
+- Twelve Data's free plan is 8 credits a minute and 800 a day; the app uses about 7 a minute. Its pricing page did not say whether daily candles are included, and the app assumes they are.
+- Claude prices in `lib/ai/models.ts` were checked on 18 Dec 2026, except the Haiku cache-read price ($0.01 per million, assumed at 10% of input) and web search ($0.01 per search). Re-check the Anthropic pricing page before relying on cost figures.
+- Prompt caching only kicks in above a minimum prompt length. If `cache_read_input_tokens` stays at 0 in `ai_usage`, the system prompt is shorter than that minimum, and that costs nothing extra.
+
+## Project layout
+
+```
+app/                pages and API routes (Next.js App Router)
+components/         UI components
+lib/db/             Drizzle schema, migrations, seed
+lib/data/           market data providers, rate limiter, SQLite cache
+lib/scoring/        technical, exposure and composite scoring
+lib/indicators.ts   SMA, EMA, RSI, MACD, Bollinger bands, support/resistance
+lib/ai/             Claude client, prompts, schemas, jobs, budget
+lib/team/           agent teams: shared types, engine, request helpers
+proxy.ts            password gate
+lib/jobs/           scheduler
+scripts/            CLI scripts (migrate, seed, fetch-ticker, jobs, demo)
+tests/              unit tests
+```

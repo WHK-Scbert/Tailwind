@@ -1,0 +1,35 @@
+// "Refresh now": refresh quotes and market news, run the market brief, then re-score the cards.
+import { NextResponse } from "next/server";
+import { handleError, readJson } from "@/lib/api";
+import { listStocks } from "@/lib/queries";
+import { refreshQuote } from "@/lib/data/cache";
+import { aiConfigured } from "@/lib/ai/client";
+import { assertBudget } from "@/lib/ai/budget";
+import { runMarketBrief } from "@/lib/ai/jobs/marketBrief";
+import { scoreAllStocks } from "@/lib/ai/jobs/stockCard";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+export async function POST(req: Request) {
+  const body = await readJson<{ confirm: boolean; force: boolean }>(req);
+  try {
+    const quoteErrors: string[] = [];
+    for (const s of listStocks()) {
+      try {
+        await refreshQuote(s.id, s.ticker);
+      } catch (e) {
+        quoteErrors.push(`${s.ticker}: ${(e as Error).message}`);
+      }
+    }
+    if (!aiConfigured()) {
+      return NextResponse.json({ ok: true, quotesOnly: true, quoteErrors, note: "Claude is not configured, so only prices were refreshed." });
+    }
+    assertBudget(Boolean(body.confirm));
+    const brief = await runMarketBrief({ confirm: true, force: Boolean(body.force) });
+    const cards = await scoreAllStocks({ confirm: true });
+    return NextResponse.json({ ok: brief.ok, brief, cards, quoteErrors });
+  } catch (e) {
+    return handleError(e);
+  }
+}

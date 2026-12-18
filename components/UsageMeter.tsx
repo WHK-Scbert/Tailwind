@@ -1,0 +1,18 @@
+export function UsageMeter({ spent, cap }: { spent: number; cap: number }) {
+  const pct = cap > 0 ? Math.min(100, (spent / cap) * 100) : 100;
+  const color = pct >= 100 ? "var(--neg-mid)" : pct >= 80 ? "var(--warn)" : "var(--accent)";
+  return (
+    <div>
+      <div className="flex items-baseline justify-between text-sm">
+        <span>Month to date</span>
+        <span className="num">
+          ${spent.toFixed(4)} of ${cap.toFixed(2)}
+        </span>
+      </div>
+      <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-raised" role="meter" aria-valuemin={0} aria-valuemax={cap} aria-valuenow={spent} aria-label="Claude spend this month">
+        <div className="h-full" style={{ width: `${pct}%`, background: color }} />
+      </div>
+      {pct >= 100 && <p className="mt-1 text-xs" style={{ color: "var(--neg-pale)" }}>Over the cap: on-demand jobs ask before running and scheduled jobs run once a day.</p>}
+    </div>
+  );
+}

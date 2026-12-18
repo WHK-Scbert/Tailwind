@@ -1,0 +1,224 @@
+// Stock card score job (spec 4.4 and 6.1). Code computes market exposure and technical
+// sub-scores; Claude (Haiku) scores news and earnings and writes the one-line reason.
+import { desc, eq } from "drizzle-orm";
+import { getDb } from "../../db";
+import { newsItems, stockScores, stocks } from "../../db/schema";
+import { loadCandles, loadCompanyNews, loadEarnings } from "../../data/cache";
+import { nyToday } from "../../market/hours";
+import { currentFactorScoreMap, exposuresFor, latestScore } from "../../queries";
+import { compositeOutlook, outlookConfidence } from "../../scoring/composite";
+import { marketExposureScore, type ExposureResult } from "../../scoring/exposure";
+import { snapshotFromCandles, technicalScore, type TechnicalScore } from "../../scoring/technical";
+import { getSettings } from "../../settings";
+import { assertBudget } from "../budget";
+import { aiConfigured, AiOutputError, hashInput, runStructured } from "../client";
+import { JOBS } from "../models";
+import { stockCardSystem, stockCardUser } from "../prompts/stockCard";
+import { StockCardScore } from "../schemas";
+
+export interface CardContext {
+  stock: typeof stocks.$inferSelect;
+  briefId: number | null;
+  tech: TechnicalScore;
+  exposure: ExposureResult;
+  news: ReturnType<typeof loadCompanyNews>;
+  earnings: ReturnType<typeof loadEarnings>;
+  system: string;
+  user: string;
+  hash: string;
+}
+
+export function checkCard(d: StockCardScore, newsIds: Set<string>): string[] {
+  const errors: string[] = [];
+  for (const n of d.news_items) if (!newsIds.has(n.id)) errors.push(`news_items contains id "${n.id}", which is not an input news id.`);
+  if (newsIds.size === 0 && d.news_score !== 0) errors.push("There is no company news, so news_score must be 0.");
+  if (d.news_score !== 0 && !d.news_items.some((n) => newsIds.has(n.id) && n.sentiment !== "neutral")) {
+    errors.push("news_score is non-zero but no input news item is rated positive or negative; link the score to the items behind it.");
+  }
+  return errors;
+}
+
+export function prepareCard(stockId: number): CardContext {
+  const db = getDb();
+  const stock = db.select().from(stocks).where(eq(stocks.id, stockId)).get();
+  if (!stock) throw new Error(`Stock ${stockId} not found`);
+  const candles = loadCandles(stockId, 420);
+  const tech = technicalScore(snapshotFromCandles(candles));
+  const { briefId, map } = currentFactorScoreMap();
+  const exposure = marketExposureScore(
+    exposuresFor(stockId).map((e) => ({ factor: e.factor, weight: e.weight })),
+    map,
+  );
+  const news = loadCompanyNews(stockId, 7).slice(0, 25);
+  const earnings = loadEarnings(stockId);
+  const today = nyToday();
+  const input = {
+    ticker: stock.ticker,
+    name: stock.name,
+    sector: stock.sector,
+    industry: stock.industry,
+    marketExposure: exposure.score,
+    technical: tech.score,
+    technicalTrend: tech.trend,
+    news: news.map((n) => ({ id: n.id, headline: n.headline, summary: n.summary, source: n.source, publishedAt: n.publishedAt })),
+    earnings: earnings.history.map((e) => ({
+      period: e.period,
+      epsActual: e.epsActual,
+      epsEstimate: e.epsEstimate,
+      revenueActual: e.revenueActual,
+      revenueEstimate: e.revenueEstimate,
+      reportDate: e.reportDate,
+    })),
+    nextReportDate: earnings.nextReportDate,
+    today,
+  };
+  return {
+    stock,
+    briefId,
+    tech,
+    exposure,
+    news,
+    earnings,
+    system: stockCardSystem(),
+    user: stockCardUser(input),
+    hash: hashInput("stock_card", input),
+  };
+}
+
+/** Store a validated Claude result as the stock's new score. */
+export function saveCard(ctx: CardContext, d: StockCardScore, model: string, hash = ctx.hash): number {
+  const db = getDb();
+  const w = getSettings().compositeWeights;
+  const sub = { market_exposure: ctx.exposure.score, technical: ctx.tech.score, news: d.news_score, earnings: d.earnings_score };
+  const { outlook } = compositeOutlook(sub, w);
+  const confidence = outlookConfidence(sub, { newsCount: ctx.news.length, missingTechnicalHistory: ctx.tech.missingHistory });
+  const known = new Set(ctx.news.map((n) => n.id));
+  return db.transaction((tx) => {
+    for (const n of d.news_items) {
+      if (!known.has(n.id)) continue;
+      tx.update(newsItems).set({ sentiment: n.sentiment, whyItMatters: n.why_it_matters }).where(eq(newsItems.id, n.id)).run();
+    }
+    const row = tx
+      .insert(stockScores)
+      .values({
+        stockId: ctx.stock.id,
+        runAt: new Date().toISOString(),
+        outlook,
+        marketExposure: sub.market_exposure,
+        technical: sub.technical,
+        news: sub.news,
+        earnings: sub.earnings,
+        confidence,
+        oneLineReason: d.one_line_reason,
+        model,
+        inputHash: hash,
+        evidenceJson: JSON.stringify(evidence(ctx, d)),
+        briefId: ctx.briefId,
+        staleReason: null,
+      })
+      .returning({ id: stockScores.id })
+      .get();
+    return row.id;
+  });
+}
+
+function evidence(ctx: CardContext, d: StockCardScore | null) {
+  return {
+    newsIds: d ? d.news_items.filter((n) => n.sentiment !== "neutral").map((n) => n.id) : [],
+    allNewsIds: ctx.news.map((n) => n.id),
+    earningsPeriods: ctx.earnings.history.map((e) => e.period),
+    earningsSummary: d?.earnings_summary ?? null,
+    technical: { rules: ctx.tech.rules, raw: ctx.tech.raw, trend: ctx.tech.trend },
+    exposure: { working: ctx.exposure.working, raw: ctx.exposure.raw, missingFactors: ctx.exposure.missingFactors },
+  };
+}
+
+/**
+ * When Claude cannot produce a valid result: keep the previous score and tag it stale.
+ * If there is no previous score, store a code-only score (market and technical only)
+ * so the card still shows something, tagged stale with the reason.
+ */
+export function markCardStale(ctx: CardContext, reason: string) {
+  const db = getDb();
+  const prev = latestScore(ctx.stock.id);
+  if (prev) {
+    db.update(stockScores).set({ staleReason: reason }).where(eq(stockScores.id, prev.id)).run();
+    return prev.id;
+  }
+  const w = getSettings().compositeWeights;
+  const sub = { market_exposure: ctx.exposure.score, technical: ctx.tech.score, news: 0, earnings: 0 };
+  const { outlook } = compositeOutlook(sub, w);
+  return db
+    .insert(stockScores)
+    .values({
+      stockId: ctx.stock.id,
+      runAt: new Date().toISOString(),
+      outlook,
+      marketExposure: sub.market_exposure,
+      technical: sub.technical,
+      news: 0,
+      earnings: 0,
+      confidence: "low",
+      oneLineReason: "Market and technical only; news and earnings not scored yet.",
+      model: "code-only",
+      inputHash: "",
+      evidenceJson: JSON.stringify(evidence(ctx, null)),
+      briefId: ctx.briefId,
+      staleReason: reason,
+    })
+    .returning({ id: stockScores.id })
+    .get().id;
+}
+
+export interface CardRunResult {
+  ok: boolean;
+  skipped?: boolean;
+  scoreId: number | null;
+  error?: string;
+}
+
+export async function scoreStock(stockId: number, opts: { confirm?: boolean; force?: boolean; scheduled?: boolean } = {}): Promise<CardRunResult> {
+  const ctx = prepareCard(stockId);
+  const prev = latestScore(stockId);
+  if (!opts.force && prev && prev.inputHash === ctx.hash && !prev.staleReason) return { ok: true, skipped: true, scoreId: prev.id };
+  if (!aiConfigured()) {
+    const id = markCardStale(ctx, "Claude is not configured (no ANTHROPIC_API_KEY), so news and earnings are not scored.");
+    return { ok: false, scoreId: id, error: "Claude is not configured" };
+  }
+  if (!opts.scheduled) assertBudget(Boolean(opts.confirm));
+  const newsIds = new Set(ctx.news.map((n) => n.id));
+  try {
+    const res = await runStructured({
+      job: "stock_card",
+      schema: StockCardScore,
+      system: ctx.system,
+      user: ctx.user,
+      check: (d) => checkCard(d, newsIds),
+    });
+    return { ok: true, scoreId: saveCard(ctx, res.data, res.model) };
+  } catch (e) {
+    if (e instanceof AiOutputError) {
+      const id = markCardStale(ctx, `Latest scoring run failed validation: ${e.details.slice(0, 2).join("; ") || e.message}`);
+      return { ok: false, scoreId: id, error: e.message };
+    }
+    throw e;
+  }
+}
+
+/** Score every stock, one after another. Used after the market brief. */
+export async function scoreAllStocks(opts: { confirm?: boolean; force?: boolean; scheduled?: boolean } = {}) {
+  const ids = getDb().select({ id: stocks.id }).from(stocks).orderBy(desc(stocks.id)).all();
+  const results: (CardRunResult & { stockId: number })[] = [];
+  for (const { id } of ids) {
+    try {
+      results.push({ stockId: id, ...(await scoreStock(id, opts)) });
+    } catch (e) {
+      results.push({ stockId: id, ok: false, scoreId: null, error: (e as Error).message });
+      // A budget stop applies to every stock, so stop early.
+      if ((e as Error).name === "BudgetConfirmRequiredError") throw e;
+    }
+  }
+  return results;
+}
+
+export const STOCK_CARD_MODEL = JOBS.stock_card.model;

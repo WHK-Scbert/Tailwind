@@ -1,0 +1,196 @@
+// Read-only queries used by pages, routes and jobs. Everything reads from SQLite;
+// nothing here calls a provider or Claude (acceptance check: landing renders with no outbound calls).
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { getDb } from "./db";
+import { candles, factorScores, factors, marketBriefs, newsItems, quotes, stockExposures, stockScores, stocks, analyses } from "./db/schema";
+import { getRaw } from "./settings";
+
+export type FactorRow = typeof factors.$inferSelect;
+export type StockRow = typeof stocks.$inferSelect;
+export type ScoreRow = typeof stockScores.$inferSelect;
+
+export function activeFactors(): FactorRow[] {
+  return getDb().select().from(factors).where(eq(factors.active, true)).orderBy(asc(factors.id)).all();
+}
+
+export function allFactors(): FactorRow[] {
+  return getDb().select().from(factors).orderBy(asc(factors.id)).all();
+}
+
+export interface BriefDriver {
+  headline: string;
+  explanation: string;
+  affected_factors: string[];
+  source_ids: string[];
+}
+
+export interface FactorScoreView {
+  factorId: number;
+  name: string;
+  score: number;
+  rationale: string;
+  confidence: string;
+  changeVsYesterday: number | null;
+  driverIndexes: number[];
+  sourceIds: string[];
+}
+
+export interface BriefView {
+  id: number;
+  date: string;
+  runAt: string;
+  summary: string;
+  model: string;
+  drivers: BriefDriver[];
+  factors: FactorScoreView[];
+  sources: Record<string, { id: string; headline: string; source: string; url: string; publishedAt: string }>;
+  stale: { reason: string; at: string } | null;
+}
+
+export function latestBriefRow() {
+  return getDb().select().from(marketBriefs).orderBy(desc(marketBriefs.runAt)).limit(1).get() ?? null;
+}
+
+export function factorScoresForBrief(briefId: number): FactorScoreView[] {
+  return getDb()
+    .select({
+      factorId: factorScores.factorId,
+      name: factors.name,
+      score: factorScores.score,
+      rationale: factorScores.rationale,
+      confidence: factorScores.confidence,
+      changeVsYesterday: factorScores.changeVsYesterday,
+      driverIdsJson: factorScores.driverIdsJson,
+    })
+    .from(factorScores)
+    .innerJoin(factors, eq(factors.id, factorScores.factorId))
+    .where(eq(factorScores.briefId, briefId))
+    .orderBy(asc(factors.id))
+    .all()
+    .map((r) => {
+      let d: { driverIndexes?: number[]; sourceIds?: string[] } = {};
+      try {
+        d = JSON.parse(r.driverIdsJson);
+      } catch {}
+      return { ...r, driverIndexes: d.driverIndexes ?? [], sourceIds: d.sourceIds ?? [] };
+    });
+}
+
+export function newsByIds(ids: string[]) {
+  if (!ids.length) return [];
+  return getDb().select().from(newsItems).where(inArray(newsItems.id, ids)).all();
+}
+
+export function latestBrief(): BriefView | null {
+  const b = latestBriefRow();
+  if (!b) return null;
+  const drivers = JSON.parse(b.driversJson) as BriefDriver[];
+  const fs = factorScoresForBrief(b.id);
+  const ids = [...new Set([...drivers.flatMap((d) => d.source_ids), ...fs.flatMap((f) => f.sourceIds)])];
+  const sources: BriefView["sources"] = {};
+  for (const n of newsByIds(ids)) sources[n.id] = { id: n.id, headline: n.headline, source: n.source, url: n.url, publishedAt: n.publishedAt };
+  return { id: b.id, date: b.date, runAt: b.runAt, summary: b.summary, model: b.model, drivers, factors: fs, sources, stale: getRaw("brief_stale") };
+}
+
+/** Today's factor scores as a name -> score map (latest brief). */
+export function currentFactorScoreMap(): { briefId: number | null; map: Record<string, number> } {
+  const b = latestBriefRow();
+  if (!b) return { briefId: null, map: {} };
+  const map: Record<string, number> = {};
+  for (const f of factorScoresForBrief(b.id)) map[f.name] = f.score;
+  return { briefId: b.id, map };
+}
+
+export function exposuresFor(stockId: number) {
+  return getDb()
+    .select({ factorId: stockExposures.factorId, factor: factors.name, weight: stockExposures.weight, reason: stockExposures.reason })
+    .from(stockExposures)
+    .innerJoin(factors, eq(factors.id, stockExposures.factorId))
+    .where(eq(stockExposures.stockId, stockId))
+    .orderBy(desc(stockExposures.weight))
+    .all();
+}
+
+export function saveExposures(stockId: number, list: { factor: string; weight: number; reason?: string | null }[]) {
+  const db = getDb();
+  const byName = new Map(allFactors().map((f) => [f.name.toLowerCase(), f.id]));
+  db.transaction((tx) => {
+    tx.delete(stockExposures).where(eq(stockExposures.stockId, stockId)).run();
+    for (const e of list) {
+      const id = byName.get(e.factor.toLowerCase());
+      if (!id || !(e.weight > 0)) continue;
+      tx.insert(stockExposures)
+        .values({ stockId, factorId: id, weight: Math.min(1, Math.max(0, e.weight)), reason: e.reason ?? null })
+        .run();
+    }
+  });
+}
+
+export function latestScore(stockId: number): ScoreRow | null {
+  return getDb().select().from(stockScores).where(eq(stockScores.stockId, stockId)).orderBy(desc(stockScores.runAt), desc(stockScores.id)).limit(1).get() ?? null;
+}
+
+export function scoreHistory(stockId: number, days = 90) {
+  const since = new Date(Date.now() - days * 86400_000).toISOString();
+  return getDb()
+    .select({ runAt: stockScores.runAt, outlook: stockScores.outlook })
+    .from(stockScores)
+    .where(and(eq(stockScores.stockId, stockId), gte(stockScores.runAt, since)))
+    .orderBy(asc(stockScores.runAt))
+    .all();
+}
+
+export function latestAnalysis(stockId: number) {
+  return getDb().select().from(analyses).where(eq(analyses.stockId, stockId)).orderBy(desc(analyses.runAt)).limit(1).get() ?? null;
+}
+
+export interface PortfolioItem {
+  stock: StockRow;
+  quote: { price: number; changePct: number; fetchedAt: string } | null;
+  spark: number[];
+  score: ScoreRow | null;
+  isStale: boolean;
+}
+
+/** How long a card score stays fresh before it shows a stale tag. */
+export const SCORE_FRESH_HOURS = 26;
+
+export function isScoreStale(s: ScoreRow | null) {
+  if (!s) return false;
+  if (s.staleReason) return true;
+  return Date.now() - new Date(s.runAt).getTime() > SCORE_FRESH_HOURS * 3600_000;
+}
+
+export function listStocks(): StockRow[] {
+  return getDb().select().from(stocks).orderBy(asc(stocks.sortOrder), asc(stocks.id)).all();
+}
+
+export function portfolio(): PortfolioItem[] {
+  const db = getDb();
+  const list = listStocks();
+  const since = new Date(Date.now() - 45 * 86400_000).toISOString().slice(0, 10);
+  return list.map((stock) => {
+    const q = db.select().from(quotes).where(eq(quotes.stockId, stock.id)).orderBy(desc(quotes.fetchedAt)).limit(1).get();
+    const c = db
+      .select({ close: candles.close })
+      .from(candles)
+      .where(and(eq(candles.stockId, stock.id), gte(candles.date, since)))
+      .orderBy(asc(candles.date))
+      .all()
+      .slice(-30)
+      .map((r) => r.close);
+    const score = latestScore(stock.id);
+    return {
+      stock,
+      quote: q ? { price: q.price, changePct: q.changePct, fetchedAt: q.fetchedAt } : null,
+      spark: c,
+      score,
+      isStale: isScoreStale(score),
+    };
+  });
+}
+
+export function lastDataUpdate(): string | null {
+  const r = getDb().select({ t: sql<string>`max(${quotes.fetchedAt})` }).from(quotes).get();
+  return r?.t ?? null;
+}
