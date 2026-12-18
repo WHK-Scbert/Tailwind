@@ -116,8 +116,10 @@ export function streamChatReply(opts: {
   job?: string;
   /** XML tag the snapshot is wrapped in; the instructions refer to it by this name. */
   dataTag?: string;
+  /** Events sent before Claude's text, such as computed results the page shows while Claude writes. */
+  prelude?: object[];
 }): Response {
-  const { client, snapshot, messages, signal, instructions = INSTRUCTIONS, job = "chat", dataTag = "market_data" } = opts;
+  const { client, snapshot, messages, signal, instructions = INSTRUCTIONS, job = "chat", dataTag = "market_data", prelude = [] } = opts;
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -128,6 +130,7 @@ export function streamChatReply(opts: {
           // The reader went away.
         }
       };
+      for (const event of prelude) send(event);
       try {
         const stream = client.messages.stream(
           {

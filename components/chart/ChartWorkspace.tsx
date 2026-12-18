@@ -8,9 +8,11 @@ import type { AiLevel, ChartContext } from "@/lib/chart/context";
 import { marketStructure } from "@/lib/chart/structure";
 import { computeStudy, DEFAULT_STUDIES, makeStudy, newId, sanitizeStudy, STUDY_COLORS, STUDY_DEFS, STUDY_KINDS, studyTitle, type Study, type StudyKind, type StudyOutput } from "@/lib/chart/studies";
 import { aggregateCandles } from "@/lib/chart/timeframe";
+import { atr } from "@/lib/indicators";
 import { DRAWING_TYPES, TIMEFRAME_LABEL, TIMEFRAMES, type Candle, type Drawing, type DrawingType, type Timeframe } from "@/lib/chart/types";
 import { api, EmptyState, ErrorState, Skeleton, type ApiErr } from "../States";
 import { AiPanel } from "./AiPanel";
+import { TimeMachinePanel, type PlanPrices } from "./TimeMachinePanel";
 import { CHART_TYPE_LABEL, CHART_TYPES, ChartPane, type ChartPaneHandle, type ChartType, type ScaleMode } from "./ChartPane";
 import { BAR_BTN, Icon, ICON_BTN, type IconName } from "./icons";
 
@@ -123,6 +125,8 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const [editing, setEditing] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [tmOpen, setTmOpen] = useState(false);
+  const [plan, setPlan] = useState<PlanPrices | null>(null);
   const [history, setHistory] = useState<{ past: Drawing[][]; future: Drawing[][] }>({ past: [], future: [] });
 
   const pane = useRef<ChartPaneHandle>(null);
@@ -238,11 +242,49 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
     [bars, beginEdit],
   );
 
+  // ----- Time Machine plan, drawn as three draggable lines -----
+  const openTimeMachine = () => {
+    if (tmOpen) return setTmOpen(false);
+    setAiOpen(false);
+    setTool(null);
+    setHideDrawings(false);
+    if (!plan) {
+      const daily = data?.candles ?? [];
+      const close = daily[daily.length - 1]?.close;
+      if (close) {
+        const a = atr(daily, 14);
+        const dailyAtr = a[a.length - 1] ?? close * 0.02;
+        const risk = Math.max(Math.round(dailyAtr * 0.3 * 100) / 100, Math.round(close * 0.004 * 100) / 100, 0.01);
+        setPlan({ entry: close, stop: Math.round((close - risk) * 100) / 100, target: Math.round((close + risk) * 100) / 100 });
+      }
+    }
+    setTmOpen(true);
+  };
+  const planLines = useMemo((): Drawing[] => {
+    const date = bars[bars.length - 1]?.date;
+    if (!tmOpen || !plan || !date) return [];
+    const line = (id: string, price: number, color: string, text: string): Drawing => ({ id, type: "hline", points: [{ date, price }], color, width: 2, text, source: "tm" });
+    return [line("tm-target", plan.target, "#34d399", "Target"), line("tm-entry", plan.entry, "#8ea2ff", "Entry"), line("tm-stop", plan.stop, "#fb7185", "Stop")];
+  }, [tmOpen, plan, bars]);
+  const shownDrawings = useMemo(() => (planLines.length ? [...drawings, ...planLines] : drawings), [drawings, planLines]);
+  const onDrawingsChange = useCallback((next: Drawing[]) => {
+    const lines = next.filter((d) => d.source === "tm");
+    if (lines.length) {
+      const price = (id: string) => lines.find((d) => d.id === id)?.points[0]?.price;
+      setPlan((p) => {
+        if (!p) return p;
+        const r = (v: number | undefined, fallback: number) => (v === undefined ? fallback : Math.round(v * 100) / 100);
+        return { entry: r(price("tm-entry"), p.entry), stop: r(price("tm-stop"), p.stop), target: r(price("tm-target"), p.target) };
+      });
+    }
+    setDrawings(next.filter((d) => d.source !== "tm"));
+  }, []);
+
   const getContext = useCallback((): ChartContext => {
     return {
       timeframe,
       studies: studies.filter((s) => !s.hidden).map((s) => ({ kind: s.kind, params: s.params })),
-      drawings: (hideDrawings ? [] : drawings).slice(-40).map((d) => ({ type: d.type, points: d.points.slice(0, 2), text: d.text?.slice(0, 80) || undefined, source: d.source })),
+      drawings: (hideDrawings ? [] : drawings).slice(-40).map((d) => ({ type: d.type, points: d.points.slice(0, 2), text: d.text?.slice(0, 80) || undefined, source: d.source === "ai" ? ("ai" as const) : undefined })),
       visible: pane.current?.visibleDates() ?? null,
     };
   }, [timeframe, studies, drawings, hideDrawings]);
@@ -308,7 +350,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           setEditing(null);
         } else if (tool) setTool(null);
         else if (selectedId) setSelectedId(null);
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId && !selectedId.startsWith("tm-")) {
         e.preventDefault();
         removeDrawing(selectedId);
       } else if (onSymbolSearch && !mod && !e.altKey && /^[a-zA-Z]$/.test(e.key)) {
@@ -454,7 +496,15 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           <Icon name={fullscreen ? "collapse" : "expand"} />
         </button>
         {topBarExtra}
-        <button className="btn btn-primary ml-1 h-8 shrink-0 whitespace-nowrap py-0" aria-pressed={aiOpen} onClick={() => setAiOpen((o) => !o)}>
+        <button className="btn ml-1 h-8 shrink-0 whitespace-nowrap py-0" aria-pressed={tmOpen} onClick={openTimeMachine} title="Time Machine: replay a trade plan 10,000 times from recent 5-minute bars" style={tmOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}>
+          <Icon name="clock" /> <span className="hidden md:inline">Time Machine</span>
+        </button>
+        <button className="btn btn-primary ml-1 h-8 shrink-0 whitespace-nowrap py-0" aria-pressed={aiOpen}
+          onClick={() => {
+            setTmOpen(false);
+            setAiOpen((o) => !o);
+          }}
+        >
           <Icon name="spark" /> <span className="hidden sm:inline">Analyze with AI</span>
           <span className="sm:hidden">AI</span>
         </button>
@@ -534,7 +584,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
             structure={structure}
             profileRows={profileStudy?.params.rows ?? null}
             earningsDates={earningsDates}
-            drawings={drawings}
+            drawings={shownDrawings}
             hideDrawings={hideDrawings}
             tool={tool}
             magnet={magnet}
@@ -542,7 +592,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
             selectedId={selectedId}
             onSelect={setSelectedId}
             onBeginEdit={beginEdit}
-            onDrawingsChange={setDrawings}
+            onDrawingsChange={onDrawingsChange}
             onToolDone={toolDone}
             onHover={setHover}
             onLayout={setPaneTops}
@@ -684,6 +734,17 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           )}
         </div>
 
+        {tmOpen && plan && (
+          <TimeMachinePanel
+            ticker={ticker}
+            plan={plan}
+            onPlanChange={setPlan}
+            onClose={() => {
+              setTmOpen(false);
+              setSelectedId(null);
+            }}
+          />
+        )}
         {aiOpen && <AiPanel ticker={ticker} timeframeLabel={TIMEFRAME_LABEL[timeframe]} getContext={getContext} onPlotLevels={plotLevels} onClose={() => setAiOpen(false)} />}
       </div>
 

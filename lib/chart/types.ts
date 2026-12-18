@@ -32,8 +32,8 @@ export interface Drawing {
   width: 1 | 2 | 3 | 4;
   dashed?: boolean;
   text?: string;
-  /** Set on levels plotted from an AI analysis, so they can be replaced together. */
-  source?: "ai";
+  /** "ai": a level plotted from an AI analysis, replaced together. "tm": a Time Machine plan line, never saved. */
+  source?: "ai" | "tm";
 }
 
 /** Anchors each drawing type needs before it is complete. */
