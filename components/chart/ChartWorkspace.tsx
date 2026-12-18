@@ -15,6 +15,7 @@ import { AiPanel } from "./AiPanel";
 import type { TimeMachineResult } from "@/lib/chart/timemachine";
 import type { Forecast } from "./ForecastOverlay";
 import { TimeMachinePanel, type PlanPrices } from "./TimeMachinePanel";
+import { BacktestPanel, type TradeMarker } from "./BacktestPanel";
 
 /** "14:05" to "2:05 PM". */
 const clock12 = (t: string) => {
@@ -134,6 +135,8 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const [fullscreen, setFullscreen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [tmOpen, setTmOpen] = useState(false);
+  const [btOpen, setBtOpen] = useState(false);
+  const [tradeMarkers, setTradeMarkers] = useState<TradeMarker[] | null>(null);
   const [plan, setPlan] = useState<PlanPrices | null>(null);
   const [tmResult, setTmResult] = useState<TimeMachineResult | null>(null);
   const [tmOnChart, setTmOnChart] = useState(true);
@@ -256,6 +259,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const openTimeMachine = () => {
     if (tmOpen) return setTmOpen(false);
     setAiOpen(false);
+    setBtOpen(false);
     setTool(null);
     setHideDrawings(false);
     if (!plan) {
@@ -511,12 +515,26 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           <Icon name={fullscreen ? "collapse" : "expand"} />
         </button>
         {topBarExtra}
+        <button
+          className="btn ml-1 h-8 shrink-0 whitespace-nowrap py-0"
+          aria-pressed={btOpen}
+          onClick={() => {
+            setTmOpen(false);
+            setAiOpen(false);
+            setBtOpen((o) => !o);
+          }}
+          title="Backtest: test your own trading rules on this stock's history"
+          style={btOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+        >
+          <Icon name="backtest" /> <span className="hidden md:inline">Backtest</span>
+        </button>
         <button className="btn ml-1 h-8 shrink-0 whitespace-nowrap py-0" aria-pressed={tmOpen} onClick={openTimeMachine} title="Time Machine: replay a trade plan 10,000 times from recent 5-minute bars" style={tmOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}>
           <Icon name="clock" /> <span className="hidden md:inline">Time Machine</span>
         </button>
         <button className="btn btn-primary ml-1 h-8 shrink-0 whitespace-nowrap py-0" aria-pressed={aiOpen}
           onClick={() => {
             setTmOpen(false);
+            setBtOpen(false);
             setAiOpen((o) => !o);
           }}
         >
@@ -592,6 +610,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           <ChartPane
             ref={pane}
             forecast={forecast}
+            tradeMarkers={btOpen ? tradeMarkers : null}
             candles={bars}
             seriesKey={`${ticker}:${timeframe}`}
             chartType={chartType}
@@ -763,6 +782,9 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
             showOnChart={tmOnChart}
             onToggleChart={() => setTmOnChart((v) => !v)}
           />
+        )}
+        {btOpen && data && (
+          <BacktestPanel ticker={ticker} daily={data.candles} timeframe={timeframe} onClose={() => setBtOpen(false)} onTrades={setTradeMarkers} />
         )}
         {aiOpen && <AiPanel ticker={ticker} timeframeLabel={TIMEFRAME_LABEL[timeframe]} getContext={getContext} onPlotLevels={plotLevels} onClose={() => setAiOpen(false)} />}
       </div>

@@ -93,6 +93,7 @@ const PATHS = {
     </>
   ),
   open: <path d="M11 3h6v6M17 3l-8 8M14 12v4.5H3.5V6H8" />,
+  backtest: <path d="M3 16.5h14M3.5 13.5l3.5-4 3 2.5 5.5-6.5M12.5 5.5h3v3" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

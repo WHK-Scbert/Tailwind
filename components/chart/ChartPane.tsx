@@ -65,6 +65,8 @@ interface Props {
   onLayout: (tops: number[]) => void;
   /** Time Machine replays to draw right of the last bar, or null. */
   forecast?: Forecast | null;
+  /** Backtest trades to mark on the price bars, by date. */
+  tradeMarkers?: { date: string; position: "above" | "below"; color: string; text: string; shape: "arrowUp" | "arrowDown" }[] | null;
 }
 
 const css = (v: string, fallback: string) => (typeof window === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(v).trim() || fallback);
@@ -164,7 +166,7 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
   }, []);
 
   // (Re)build every series when the data, chart type or studies change. The view is kept.
-  const { candles, seriesKey, chartType, scale, outputs, earningsDates } = props;
+  const { candles, seriesKey, chartType, scale, outputs, earningsDates, tradeMarkers } = props;
   useEffect(() => {
     const chart = chartRef.current;
     const layer = layerRef.current;
@@ -267,7 +269,11 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       .filter((d, i, a) => a.indexOf(d) === i)
       .sort()
       .map((d) => ({ time: t(d), position: "belowBar" as const, shape: "circle" as const, color: accent, text: "E" }));
-    createSeriesMarkers(main, [...marks, ...studyMarks].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0)));
+    // Backtest trades: each date goes on the bar that contains it (weekly and monthly bars too).
+    const tradeMarks = (tradeMarkers ?? [])
+      .filter((m) => m.date >= candles[0].date)
+      .map((m) => ({ time: t(candles[indexOfDate(candles, m.date)].date), position: m.position === "above" ? ("aboveBar" as const) : ("belowBar" as const), shape: m.shape, color: m.color, text: m.text }));
+    createSeriesMarkers(main, [...marks, ...studyMarks, ...tradeMarks].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0)));
 
     main.attachPrimitive(layer);
     layer.set({ candles });
@@ -278,7 +284,7 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
     lastKey.current = seriesKey;
     requestAnimationFrame(reportLayout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candles, seriesKey, chartType, scale, outputs, earningsDates]);
+  }, [candles, seriesKey, chartType, scale, outputs, earningsDates, tradeMarkers]);
 
   // Keep the canvas layer in step with the props.
   const { drawings, hideDrawings, selectedId, structure, profileRows, tool } = props;

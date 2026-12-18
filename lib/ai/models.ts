@@ -3,7 +3,7 @@
 // https://platform.claude.com/docs/en/about-claude/pricing before relying on the cost figures.
 import type Anthropic from "@anthropic-ai/sdk";
 
-export type JobName = "market_brief" | "stock_card" | "deep_analysis" | "exposures";
+export type JobName = "market_brief" | "stock_card" | "deep_analysis" | "exposures" | "strategy";
 
 export const MODELS = {
   opus: "claude-opus-5-5",
@@ -30,6 +30,9 @@ export const JOBS: Record<JobName, JobConfig> = {
   stock_card: { model: MODELS.haiku, maxTokens: 3000, effort: "low", thinking: { type: "disabled" } },
   deep_analysis: { model: MODELS.sonnet, maxTokens: 4000, effort: "medium", thinking: { type: "between_tools" } },
   exposures: { model: MODELS.haiku, maxTokens: 1500, effort: "low", thinking: { type: "disabled" } },
+  // Backtest strategies: turning loose trading rules into an exact formula, and spotting what the
+  // user left out, benefits from thinking. Opus 5.5 cannot switch thinking off anyway.
+  strategy: { model: MODELS.opus, maxTokens: 16000, effort: "medium", thinking: { type: "adaptive" } },
 };
 
 /** USD per million tokens. Cache writes (5-minute TTL) cost 1.25x input. Batch API is 50% off. */
