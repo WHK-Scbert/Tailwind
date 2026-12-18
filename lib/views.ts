@@ -7,7 +7,8 @@ import { desc, eq } from "drizzle-orm";
 import { indicatorReads, snapshotFromCandles, technicalScore } from "./scoring/technical";
 import { bollinger, macd, rsi, sma } from "./indicators";
 
-export const RANGES = { "1M": 31, "3M": 92, "6M": 183, "1Y": 366, "5Y": 1830 } as const;
+// ALL: everything stored (the chart workspace loads this once and zooms on the client).
+export const RANGES = { "1M": 31, "3M": 92, "6M": 183, "1Y": 366, "5Y": 1830, ALL: 36500 } as const;
 export type Range = keyof typeof RANGES;
 
 export function stockView(ticker: string) {

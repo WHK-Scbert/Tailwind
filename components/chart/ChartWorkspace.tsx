@@ -1,0 +1,671 @@
+"use client";
+// The chart workspace: a full charting surface for one stock. Top bar (timeframe, chart type,
+// indicators, scale, AI), drawing toolbar on the left, the chart with its legends in the middle,
+// the AI analysis panel on the right and range shortcuts underneath.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AiLevel, ChartContext } from "@/lib/chart/context";
+import { marketStructure } from "@/lib/chart/structure";
+import { computeStudy, DEFAULT_STUDIES, makeStudy, newId, sanitizeStudy, STUDY_COLORS, STUDY_DEFS, STUDY_KINDS, studyTitle, type Study, type StudyKind, type StudyOutput } from "@/lib/chart/studies";
+import { aggregateCandles } from "@/lib/chart/timeframe";
+import { DRAWING_TYPES, TIMEFRAME_LABEL, TIMEFRAMES, type Candle, type Drawing, type DrawingType, type Timeframe } from "@/lib/chart/types";
+import { api, EmptyState, ErrorState, Skeleton, type ApiErr } from "../States";
+import { AiPanel } from "./AiPanel";
+import { CHART_TYPE_LABEL, CHART_TYPES, ChartPane, type ChartPaneHandle, type ChartType, type ScaleMode } from "./ChartPane";
+import { BAR_BTN, Icon, ICON_BTN, type IconName } from "./icons";
+
+interface CandleData {
+  candles: Candle[];
+  earningsDates: string[];
+}
+
+const TOOLS: { type: DrawingType; label: string; icon: IconName; key?: string }[] = [
+  { type: "trend", label: "Trend line", icon: "trend", key: "T" },
+  { type: "ray", label: "Ray", icon: "ray" },
+  { type: "extended", label: "Extended line", icon: "extended" },
+  { type: "hline", label: "Horizontal line", icon: "hline", key: "H" },
+  { type: "hray", label: "Horizontal ray", icon: "hray" },
+  { type: "vline", label: "Vertical line", icon: "vline", key: "V" },
+  { type: "rect", label: "Rectangle", icon: "rect", key: "R" },
+  { type: "fib", label: "Fibonacci retracement", icon: "fib", key: "F" },
+  { type: "measure", label: "Price range", icon: "measure", key: "M" },
+  { type: "vprofile", label: "Fixed range volume profile", icon: "vprofile", key: "P" },
+  { type: "text", label: "Text note", icon: "text" },
+];
+
+/** Range shortcuts, in daily bars. 0 shows everything. */
+const RANGES: [string, number][] = [
+  ["1M", 21],
+  ["3M", 63],
+  ["6M", 126],
+  ["YTD", -1],
+  ["1Y", 252],
+  ["5Y", 1260],
+  ["All", 0],
+];
+const BARS_PER: Record<Timeframe, number> = { D: 1, W: 5, M: 21 };
+const DRAW_COLORS = ["#8ea2ff", "#eef2f7", "#34d399", "#fb7185", "#fbbf24", "#a78bfa", "#2dd4bf", "#f472b6"];
+const LEVEL_COLOR: Record<AiLevel["kind"], string> = { support: "#34d399", resistance: "#fb7185", target: "#8ea2ff", stop: "#fbbf24", pivot: "#8f9bad" };
+
+const SETTINGS_KEY = "mp.chart.settings.v1";
+const drawingsKey = (ticker: string) => `mp.chart.drawings.v1.${ticker}`;
+
+interface Settings {
+  timeframe: Timeframe;
+  chartType: ChartType;
+  scale: ScaleMode;
+  magnet: boolean;
+  studies: Study[];
+}
+
+function readJson<T>(key: string): T | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage is full or blocked; the chart still works for this visit.
+  }
+}
+
+/** Keep only well-formed drawings from storage. */
+function cleanDrawings(raw: unknown): Drawing[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (d): d is Drawing =>
+      d && typeof d.id === "string" && DRAWING_TYPES.includes(d.type) && Array.isArray(d.points) && d.points.length >= 1 && d.points.every((p: unknown) => p && typeof (p as Drawing["points"][0]).date === "string" && Number.isFinite((p as Drawing["points"][0]).price)),
+  );
+}
+
+const fmtPrice = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(n) ? "–" : n.toFixed(2));
+const fmtVol = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : `${Math.round(n)}`);
+
+export function ChartWorkspace({ ticker }: { ticker: string }) {
+  const [data, setData] = useState<CandleData | null>(null);
+  const [err, setErr] = useState<ApiErr | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const [timeframe, setTimeframe] = useState<Timeframe>("D");
+  const [chartType, setChartType] = useState<ChartType>("candles");
+  const [scale, setScale] = useState<ScaleMode>("normal");
+  const [magnet, setMagnet] = useState(false);
+  const [studies, setStudies] = useState<Study[]>(DEFAULT_STUDIES);
+  const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [restored, setRestored] = useState(false);
+
+  const [tool, setTool] = useState<DrawingType | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hideDrawings, setHideDrawings] = useState(false);
+  const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
+  const [hover, setHover] = useState<number | null>(null);
+  const [paneTops, setPaneTops] = useState<number[]>([0]);
+  const [menu, setMenu] = useState<"indicators" | "type" | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [history, setHistory] = useState<{ past: Drawing[][]; future: Drawing[][] }>({ past: [], future: [] });
+
+  const pane = useRef<ChartPaneHandle>(null);
+  const root = useRef<HTMLElement>(null);
+  const drawingsRef = useRef(drawings);
+  drawingsRef.current = drawings;
+
+  // ----- data -----
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr(null);
+    const r = await api<CandleData>(`/api/stocks/${encodeURIComponent(ticker)}/candles?range=ALL`);
+    setLoading(false);
+    if (r.ok) setData({ candles: r.data.candles, earningsDates: r.data.earningsDates });
+    else setErr(r.err);
+  }, [ticker]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // ----- saved layout (this browser) -----
+  useEffect(() => {
+    const s = readJson<Partial<Settings>>(SETTINGS_KEY);
+    if (s) {
+      if (s.timeframe && TIMEFRAMES.includes(s.timeframe)) setTimeframe(s.timeframe);
+      if (s.chartType && CHART_TYPES.includes(s.chartType)) setChartType(s.chartType);
+      if (s.scale === "normal" || s.scale === "log" || s.scale === "percent") setScale(s.scale);
+      if (typeof s.magnet === "boolean") setMagnet(s.magnet);
+      if (Array.isArray(s.studies)) setStudies(s.studies.filter((x) => x && STUDY_KINDS.includes(x.kind) && typeof x.id === "string").map(sanitizeStudy));
+    }
+    setDrawings(cleanDrawings(readJson(drawingsKey(ticker))));
+    setHistory({ past: [], future: [] });
+    setRestored(true);
+  }, [ticker]);
+  useEffect(() => {
+    if (restored) writeJson(SETTINGS_KEY, { timeframe, chartType, scale, magnet, studies } satisfies Settings);
+  }, [restored, timeframe, chartType, scale, magnet, studies]);
+  useEffect(() => {
+    if (restored) writeJson(drawingsKey(ticker), drawings);
+  }, [restored, ticker, drawings]);
+
+  // ----- derived series -----
+  const bars = useMemo(() => aggregateCandles(data?.candles ?? [], timeframe), [data, timeframe]);
+  const outputs: StudyOutput[] = useMemo(() => studies.map((s) => computeStudy(s, bars)), [studies, bars]);
+  const structureStudy = studies.find((s) => s.kind === "structure" && !s.hidden);
+  const structureLength = structureStudy?.params.length ?? null;
+  const structure = useMemo(() => (structureLength ? marketStructure(bars, structureLength) : null), [bars, structureLength]);
+  const profileStudy = studies.find((s) => s.kind === "vrvp" && !s.hidden);
+  const earningsDates = useMemo(() => data?.earningsDates ?? [], [data]);
+
+  // ----- drawings and undo -----
+  const beginEdit = useCallback(() => {
+    setHistory((h) => ({ past: [...h.past.slice(-49), drawingsRef.current], future: [] }));
+  }, []);
+  const undo = useCallback(() => {
+    setHistory((h) => {
+      if (h.past.length === 0) return h;
+      const prev = h.past[h.past.length - 1];
+      const current = drawingsRef.current;
+      setDrawings(prev);
+      return { past: h.past.slice(0, -1), future: [current, ...h.future] };
+    });
+    setSelectedId(null);
+  }, []);
+  const redo = useCallback(() => {
+    setHistory((h) => {
+      if (h.future.length === 0) return h;
+      const next = h.future[0];
+      const current = drawingsRef.current;
+      setDrawings(next);
+      return { past: [...h.past, current], future: h.future.slice(1) };
+    });
+    setSelectedId(null);
+  }, []);
+  const updateDrawing = (id: string, patch: Partial<Drawing>) => {
+    beginEdit();
+    setDrawings((ds) => ds.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  };
+  const removeDrawing = useCallback(
+    (id: string) => {
+      beginEdit();
+      setDrawings((ds) => ds.filter((d) => d.id !== id));
+      setSelectedId(null);
+    },
+    [beginEdit],
+  );
+  const clearDrawings = () => {
+    if (drawings.length === 0) return;
+    beginEdit();
+    setDrawings([]);
+    setSelectedId(null);
+  };
+  const toolDone = useCallback(() => setTool(null), []);
+  const pickTool = (t: DrawingType | null) => {
+    setTool(t);
+    if (t) {
+      setSelectedId(null);
+      setHideDrawings(false);
+    }
+  };
+
+  const plotLevels = useCallback(
+    (levels: AiLevel[]) => {
+      const date = bars[bars.length - 1]?.date;
+      if (!date) return;
+      beginEdit();
+      setHideDrawings(false);
+      setDrawings((ds) => [
+        ...ds.filter((d) => d.source !== "ai"),
+        ...levels.map((l): Drawing => ({ id: newId("ai"), type: "hline", points: [{ date, price: l.price }], color: LEVEL_COLOR[l.kind], width: 1, dashed: true, text: l.label, source: "ai" })),
+      ]);
+    },
+    [bars, beginEdit],
+  );
+
+  const getContext = useCallback((): ChartContext => {
+    return {
+      timeframe,
+      studies: studies.filter((s) => !s.hidden).map((s) => ({ kind: s.kind, params: s.params })),
+      drawings: (hideDrawings ? [] : drawings).slice(-40).map((d) => ({ type: d.type, points: d.points.slice(0, 2), text: d.text?.slice(0, 80) || undefined, source: d.source })),
+      visible: pane.current?.visibleDates() ?? null,
+    };
+  }, [timeframe, studies, drawings, hideDrawings]);
+
+  // ----- studies -----
+  const addStudy = (kind: StudyKind) => {
+    setStudies((ss) => [...ss, makeStudy(kind, ss)]);
+    setMenu(null);
+  };
+  const patchStudy = (id: string, patch: Partial<Study>) => setStudies((ss) => ss.map((s) => (s.id === id ? sanitizeStudy({ ...s, ...patch }) : s)));
+  const removeStudy = (id: string) => setStudies((ss) => ss.filter((s) => s.id !== id));
+
+  // ----- view -----
+  const showRange = (label: string, dailyBars: number) => {
+    if (dailyBars === 0) return pane.current?.show();
+    if (dailyBars < 0) {
+      const year = bars[bars.length - 1]?.date.slice(0, 4);
+      const n = bars.filter((b) => b.date.slice(0, 4) === year).length;
+      return pane.current?.show(Math.max(n, 5));
+    }
+    pane.current?.show(Math.max(5, Math.round(dailyBars / BARS_PER[timeframe])));
+  };
+  const screenshot = () => {
+    const canvas = pane.current?.screenshot();
+    if (!canvas) return;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${ticker}-${timeframe}-${bars[bars.length - 1]?.date ?? "chart"}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+  };
+
+  // Full screen uses the browser's own full-screen mode, so it works whatever the page layout around the chart does.
+  useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === root.current);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void root.current?.requestFullscreen?.().catch(() => undefined);
+  };
+
+  // ----- keyboard -----
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (mod && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
+      } else if (e.key === "Escape") {
+        if (menu || editing) {
+          setMenu(null);
+          setEditing(null);
+        } else if (tool) setTool(null);
+        else if (selectedId) setSelectedId(null);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+        e.preventDefault();
+        removeDrawing(selectedId);
+      } else if (e.altKey && !mod) {
+        const t = TOOLS.find((x) => x.key && `Key${x.key}` === e.code);
+        if (t) {
+          e.preventDefault();
+          setTool(t.type);
+          setSelectedId(null);
+          setHideDrawings(false);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo, removeDrawing, menu, editing, tool, selectedId]);
+
+  // ----- render -----
+  if (err) return <ErrorState err={err} onRetry={load} />;
+  if (loading && !data) return <Skeleton lines={8} />;
+  if (!data || data.candles.length === 0) return <EmptyState title="No price history stored yet">Candles load when the stock is added and after each market close.</EmptyState>;
+
+  const idx = hover !== null && hover < bars.length ? hover : bars.length - 1;
+  const bar = bars[idx];
+  const prev = bars[idx - 1];
+  const change = prev ? bar.close - prev.close : 0;
+  const changePct = prev && prev.close ? (change / prev.close) * 100 : 0;
+  const tone = change >= 0 ? "var(--pos-mid)" : "var(--neg-mid)";
+  const selected = drawings.find((d) => d.id === selectedId) ?? null;
+  const editingStudy = studies.find((s) => s.id === editing) ?? null;
+
+  const overlayStudies = outputs.filter((o) => STUDY_DEFS[o.study.kind].placement === "overlay");
+  const paneStudies = outputs.filter((o) => STUDY_DEFS[o.study.kind].placement === "pane");
+  let shownPane = 0;
+  const paneRows = paneStudies.map((o) => ({ out: o, pane: o.study.hidden ? null : ++shownPane }));
+
+  const legendRow = (o: StudyOutput) => {
+    const s = o.study;
+    let values: React.ReactNode = null;
+    if (s.kind === "structure" && structure) {
+      values = <span style={{ color: structure.trend === "bullish" ? "var(--pos-mid)" : structure.trend === "bearish" ? "var(--neg-mid)" : undefined }}>{structure.trend ?? "no trend yet"}</span>;
+    } else if (!s.hidden) {
+      values = o.plots.map((p) => {
+        const v = p.values[idx];
+        return (
+          <span key={p.key} style={{ color: p.style === "histogram" && p.colors ? undefined : p.color }}>
+            {v === null || v === undefined ? "–" : s.kind === "volume" ? fmtVol(v) : v.toFixed(2)}
+          </span>
+        );
+      });
+    }
+    return (
+      <div key={s.id} className="group pointer-events-auto flex w-fit items-center gap-1.5 rounded px-1 hover:bg-raised/90" style={{ opacity: s.hidden ? 0.5 : 1 }}>
+        <span className="inline-block h-2 w-2 rounded-full" style={{ background: s.color }} aria-hidden />
+        <span className="text-fg2">{studyTitle(s)}</span>
+        <span className="num flex gap-1.5">{values}</span>
+        <span className="hidden items-center group-focus-within:flex group-hover:flex">
+          <button className="inline-flex h-5 w-5 items-center justify-center rounded text-fg2 hover:text-fg" onClick={() => patchStudy(s.id, { hidden: !s.hidden })} aria-label={`${s.hidden ? "Show" : "Hide"} ${studyTitle(s)}`} title={s.hidden ? "Show" : "Hide"}>
+            <Icon name={s.hidden ? "eyeOff" : "eye"} size={14} />
+          </button>
+          <button className="inline-flex h-5 w-5 items-center justify-center rounded text-fg2 hover:text-fg" onClick={() => setEditing(s.id)} aria-label={`Settings for ${studyTitle(s)}`} title="Settings">
+            <Icon name="gear" size={14} />
+          </button>
+          <button className="inline-flex h-5 w-5 items-center justify-center rounded text-fg2 hover:text-fg" onClick={() => removeStudy(s.id)} aria-label={`Remove ${studyTitle(s)}`} title="Remove">
+            <Icon name="close" size={14} />
+          </button>
+        </span>
+      </div>
+    );
+  };
+
+  return (
+    <section
+      ref={root}
+      className={fullscreen ? "flex h-screen w-screen flex-col bg-surface" : "card flex h-[720px] max-h-[88vh] min-h-[460px] flex-col overflow-hidden"}
+      aria-label={`${ticker} chart workspace`}
+    >
+      {/* Top bar */}
+      <div className="relative z-30 flex items-center gap-1 border-b border-line px-2 py-1">
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          <span className="num px-1.5 text-sm font-semibold">{ticker}</span>
+          <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
+          <div role="group" aria-label="Timeframe" className="flex">
+            {TIMEFRAMES.map((tf) => (
+              <button key={tf} className={`${BAR_BTN} num`} aria-pressed={timeframe === tf} title={TIMEFRAME_LABEL[tf]} onClick={() => setTimeframe(tf)}>
+                {tf}
+              </button>
+            ))}
+          </div>
+          <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
+          <button className={BAR_BTN} aria-haspopup="menu" aria-expanded={menu === "type"} onClick={() => setMenu(menu === "type" ? null : "type")}>
+            {CHART_TYPE_LABEL[chartType]} <Icon name="chevron" size={14} />
+          </button>
+          <button className={BAR_BTN} aria-haspopup="menu" aria-expanded={menu === "indicators"} onClick={() => setMenu(menu === "indicators" ? null : "indicators")}>
+            <Icon name="indicators" /> Indicators
+          </button>
+          <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
+          <div role="group" aria-label="Price scale" className="flex">
+            {(
+              [
+                ["normal", "Lin", "Linear scale"],
+                ["log", "Log", "Logarithmic scale"],
+                ["percent", "%", "Percent change scale"],
+              ] as const
+            ).map(([m, label, title]) => (
+              <button key={m} className={BAR_BTN} aria-pressed={scale === m} title={title} onClick={() => setScale(m)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
+          <button className={ICON_BTN} onClick={undo} disabled={history.past.length === 0} aria-label="Undo" title="Undo (Ctrl+Z)">
+            <Icon name="undo" />
+          </button>
+          <button className={ICON_BTN} onClick={redo} disabled={history.future.length === 0} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
+            <Icon name="redo" />
+          </button>
+        </div>
+        <button className={ICON_BTN} onClick={screenshot} aria-label="Download chart image" title="Download chart image">
+          <Icon name="camera" />
+        </button>
+        <button className={ICON_BTN} onClick={toggleFullscreen} aria-pressed={fullscreen} aria-label={fullscreen ? "Exit full screen" : "Full screen"} title={fullscreen ? "Exit full screen (Esc)" : "Full screen"}>
+          <Icon name={fullscreen ? "collapse" : "expand"} />
+        </button>
+        <button className="btn btn-primary ml-1 h-8 shrink-0 whitespace-nowrap py-0" aria-pressed={aiOpen} onClick={() => setAiOpen((o) => !o)}>
+          <Icon name="spark" /> Analyze with AI
+        </button>
+
+        {menu && <div className="fixed inset-0 z-30" onClick={() => setMenu(null)} aria-hidden />}
+        {menu === "type" && (
+          <div role="menu" className="absolute left-28 top-full z-40 mt-1 w-48 rounded-lg border border-line bg-raised p-1 shadow-xl">
+            {CHART_TYPES.map((ct) => (
+              <button
+                key={ct}
+                role="menuitemradio"
+                aria-checked={chartType === ct}
+                className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-sm hover:bg-surface"
+                style={chartType === ct ? { color: "var(--accent)" } : undefined}
+                onClick={() => {
+                  setChartType(ct);
+                  setMenu(null);
+                }}
+              >
+                {CHART_TYPE_LABEL[ct]}
+              </button>
+            ))}
+          </div>
+        )}
+        {menu === "indicators" && (
+          <div role="menu" className="absolute left-2 top-full z-40 mt-1 max-h-[70vh] w-[min(26rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-line bg-raised p-1 shadow-xl sm:left-40">
+            <p className="px-2.5 py-1.5 text-xs uppercase tracking-wide text-fg2">Add an indicator</p>
+            {STUDY_KINDS.map((kind) => {
+              const def = STUDY_DEFS[kind];
+              const taken = !def.multiple && studies.some((s) => s.kind === kind);
+              return (
+                <button key={kind} role="menuitem" disabled={taken} className="flex w-full flex-col rounded px-2.5 py-1.5 text-left hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50" onClick={() => addStudy(kind)}>
+                  <span className="text-sm">
+                    {def.name}
+                    {taken && <span className="ml-2 text-xs text-fg2">on chart</span>}
+                  </span>
+                  <span className="text-xs text-fg2">{def.description}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="relative flex min-h-0 flex-1">
+        {/* Drawing toolbar */}
+        <div role="toolbar" aria-label="Drawing tools" aria-orientation="vertical" className="flex w-10 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line py-1">
+          <button className={ICON_BTN} aria-pressed={tool === null} onClick={() => pickTool(null)} aria-label="Cursor" title="Cursor: select and move drawings (Esc)">
+            <Icon name="cursor" />
+          </button>
+          {TOOLS.map((t) => (
+            <button key={t.type} className={ICON_BTN} aria-pressed={tool === t.type} onClick={() => pickTool(tool === t.type ? null : t.type)} aria-label={t.label} title={t.key ? `${t.label} (Alt+${t.key})` : t.label}>
+              <Icon name={t.icon} />
+            </button>
+          ))}
+          <span className="my-1 h-px w-6 shrink-0 bg-line" aria-hidden />
+          <button className={ICON_BTN} aria-pressed={magnet} onClick={() => setMagnet((m) => !m)} aria-label="Magnet: snap to open, high, low or close" title="Magnet: snap to open, high, low or close">
+            <Icon name="magnet" />
+          </button>
+          <button className={ICON_BTN} aria-pressed={hideDrawings} onClick={() => setHideDrawings((h) => !h)} aria-label={hideDrawings ? "Show drawings" : "Hide drawings"} title={hideDrawings ? "Show drawings" : "Hide drawings"}>
+            <Icon name={hideDrawings ? "eyeOff" : "eye"} />
+          </button>
+          <button className={ICON_BTN} onClick={clearDrawings} disabled={drawings.length === 0} aria-label="Remove all drawings" title="Remove all drawings (undo with Ctrl+Z)">
+            <Icon name="trash" />
+          </button>
+        </div>
+
+        {/* Chart */}
+        <div className="relative min-w-0 flex-1">
+          <ChartPane
+            ref={pane}
+            candles={bars}
+            seriesKey={`${ticker}:${timeframe}`}
+            chartType={chartType}
+            scale={scale}
+            outputs={outputs}
+            structure={structure}
+            profileRows={profileStudy?.params.rows ?? null}
+            earningsDates={earningsDates}
+            drawings={drawings}
+            hideDrawings={hideDrawings}
+            tool={tool}
+            magnet={magnet}
+            drawColor={drawColor}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onBeginEdit={beginEdit}
+            onDrawingsChange={setDrawings}
+            onToolDone={toolDone}
+            onHover={setHover}
+            onLayout={setPaneTops}
+          />
+
+          {/* Legends */}
+          <div className="pointer-events-none absolute left-2 top-1.5 z-10 flex max-w-[calc(100%-5rem)] flex-col gap-0.5 text-xs">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-medium">
+                {ticker} · {TIMEFRAME_LABEL[timeframe]}
+              </span>
+              <span className="num flex flex-wrap gap-x-2" style={{ color: tone }}>
+                <span>
+                  <span className="text-fg2">O</span> {fmtPrice(bar.open)}
+                </span>
+                <span>
+                  <span className="text-fg2">H</span> {fmtPrice(bar.high)}
+                </span>
+                <span>
+                  <span className="text-fg2">L</span> {fmtPrice(bar.low)}
+                </span>
+                <span>
+                  <span className="text-fg2">C</span> {fmtPrice(bar.close)}
+                </span>
+                <span>
+                  {change >= 0 ? "+" : ""}
+                  {change.toFixed(2)} ({changePct >= 0 ? "+" : ""}
+                  {changePct.toFixed(2)}%)
+                </span>
+              </span>
+              <span className="num text-fg2">{bar.date}</span>
+            </div>
+            {overlayStudies.map(legendRow)}
+            {paneRows.filter((r) => r.pane === null).map((r) => legendRow(r.out))}
+          </div>
+          {paneRows
+            .filter((r) => r.pane !== null && paneTops[r.pane] !== undefined)
+            .map((r) => (
+              <div key={r.out.study.id} className="pointer-events-none absolute left-2 z-10 text-xs" style={{ top: paneTops[r.pane as number] + 4 }}>
+                {legendRow(r.out)}
+              </div>
+            ))}
+
+          {/* Hint while placing a drawing */}
+          {tool && (
+            <div className="pointer-events-none absolute bottom-9 left-1/2 z-10 -translate-x-1/2 rounded-md border border-line bg-raised px-2.5 py-1 text-xs text-fg2">
+              {TOOLS.find((t) => t.type === tool)?.label}: click on the chart to place{tool === "hline" || tool === "hray" || tool === "vline" || tool === "text" ? "" : " the first point, then the second"}. Esc cancels.
+            </div>
+          )}
+
+          {/* Selected drawing */}
+          {selected && !tool && (
+            <div role="toolbar" aria-label="Selected drawing" className="absolute left-1/2 top-2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-line bg-raised px-1.5 py-1 shadow-xl">
+              {DRAW_COLORS.map((c) => (
+                <button
+                  key={c}
+                  className="h-5 w-5 rounded-full border"
+                  style={{ background: c, borderColor: selected.color === c ? "var(--text)" : "transparent" }}
+                  aria-label={`Colour ${c}`}
+                  aria-pressed={selected.color === c}
+                  onClick={() => {
+                    updateDrawing(selected.id, { color: c });
+                    setDrawColor(c);
+                  }}
+                />
+              ))}
+              <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
+              <button className={`${BAR_BTN} num`} onClick={() => updateDrawing(selected.id, { width: ((selected.width % 4) + 1) as Drawing["width"] })} title="Line width" aria-label={`Line width ${selected.width}, click to change`}>
+                {selected.width}px
+              </button>
+              <button className={BAR_BTN} aria-pressed={Boolean(selected.dashed)} onClick={() => updateDrawing(selected.id, { dashed: !selected.dashed })} title="Dashed line">
+                Dashed
+              </button>
+              {(selected.type === "text" || selected.type === "hline") && (
+                <input
+                  className="input h-7 w-32 py-0 text-xs"
+                  value={selected.text ?? ""}
+                  maxLength={60}
+                  placeholder={selected.type === "text" ? "Note" : "Label"}
+                  aria-label="Drawing text"
+                  onChange={(e) => setDrawings((ds) => ds.map((d) => (d.id === selected.id ? { ...d, text: e.target.value } : d)))}
+                />
+              )}
+              <button className={ICON_BTN} onClick={() => removeDrawing(selected.id)} aria-label="Delete drawing" title="Delete (Del)">
+                <Icon name="trash" />
+              </button>
+            </div>
+          )}
+
+          {/* Indicator settings */}
+          {editingStudy && (
+            <div className="absolute inset-0 z-30 flex items-start justify-center bg-black/40 p-6" onClick={() => setEditing(null)}>
+              <div role="dialog" aria-label={`${STUDY_DEFS[editingStudy.kind].name} settings`} className="w-72 rounded-lg border border-line bg-raised p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+                <h3 className="text-sm font-semibold">{STUDY_DEFS[editingStudy.kind].name}</h3>
+                <p className="mt-1 text-xs text-fg2">{STUDY_DEFS[editingStudy.kind].description}</p>
+                <div className="mt-3 space-y-2.5">
+                  {STUDY_DEFS[editingStudy.kind].params.map((p) => (
+                    <label key={p.key} className="flex items-center justify-between gap-3 text-sm">
+                      {p.label}
+                      <input
+                        type="number"
+                        className="input num w-24 text-sm"
+                        min={p.min}
+                        max={p.max}
+                        step={p.step ?? 1}
+                        defaultValue={editingStudy.params[p.key]}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (e.target.value !== "" && Number.isFinite(v) && v >= p.min && v <= p.max) patchStudy(editingStudy.id, { params: { ...editingStudy.params, [p.key]: v } });
+                        }}
+                      />
+                    </label>
+                  ))}
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    Colour
+                    <div className="flex flex-wrap justify-end gap-1">
+                      {STUDY_COLORS.map((c) => (
+                        <button key={c} className="h-5 w-5 rounded-full border" style={{ background: c, borderColor: editingStudy.color === c ? "var(--text)" : "transparent" }} aria-label={`Colour ${c}`} aria-pressed={editingStudy.color === c} onClick={() => patchStudy(editingStudy.id, { color: c })} />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-4 flex justify-between">
+                  <button
+                    className="btn text-xs"
+                    onClick={() => {
+                      removeStudy(editingStudy.id);
+                      setEditing(null);
+                    }}
+                  >
+                    Remove
+                  </button>
+                  <button className="btn btn-primary text-xs" onClick={() => setEditing(null)}>
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {aiOpen && <AiPanel ticker={ticker} timeframeLabel={TIMEFRAME_LABEL[timeframe]} getContext={getContext} onPlotLevels={plotLevels} onClose={() => setAiOpen(false)} />}
+      </div>
+
+      {/* Bottom bar */}
+      <div className="flex items-center gap-1 border-t border-line px-2 py-0.5">
+        <div role="group" aria-label="Range" className="flex overflow-x-auto">
+          {RANGES.map(([label, n]) => (
+            <button key={label} className={`${BAR_BTN} num h-7`} onClick={() => showRange(label, n)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="ml-auto hidden truncate text-[11px] text-fg2 md:block">
+          Drawings and layout are saved in this browser · E marks an earnings date · Charts by{" "}
+          <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="underline">
+            TradingView Lightweight Charts™
+          </a>
+        </p>
+      </div>
+    </section>
+  );
+}

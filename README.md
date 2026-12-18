@@ -107,6 +107,19 @@ npm run dev:demo
 
 This creates `data/demo.db` with six sample stocks (NVDA, JPM, XOM, AAPL, MSFT, UNH), made-up prices and headlines, a sample market brief and sample scores, all labelled "sample". Nothing is written by Claude, and the real database is not touched. Adding a ticker in demo mode works with made-up data; scoring falls back to code-only scores because Claude is not configured.
 
+## Chart workspace
+
+The Chart tab of every stock is a full charting workspace (`components/chart/`), built on the open-source [Lightweight Charts](https://github.com/tradingview/lightweight-charts) library with Market Pulse's own interface.
+
+- **Timeframes and chart types:** daily, weekly and monthly bars (built from the stored daily candles); candles, hollow candles, bars, Heikin Ashi, line and area; linear, log and percent scales; range shortcuts; full screen; image download.
+- **Indicators:** SMA, EMA, Bollinger Bands, Volume (with a moving average), RSI, MACD, Standard Deviation and ATR. Add as many as you like from the Indicators menu; hover a legend row to hide it, change its settings or remove it.
+- **Market structure (BOS / CHoCH):** swing highs and lows are labelled HH, LH, HL and LL. A close beyond the last swing in the direction of the trend is a Break of Structure; a close beyond it against the trend is a Change of Character. Rules are in `lib/chart/structure.ts`.
+- **Volume profile:** for the bars on screen (an indicator) or for a range you pick (a drawing tool), with the point of control and the 70% value area. Daily bars have no intrabar detail, so each bar's volume is spread evenly over its high-low range.
+- **Drawing tools:** trend line, ray, extended line, horizontal line, horizontal ray, vertical line, rectangle, Fibonacci retracement, price range, fixed range volume profile and text. Click twice (or press, drag, release) to place; click a drawing to select it, then drag it or its handles, recolour it or press Delete. Magnet snaps to open, high, low or close. Undo with Ctrl+Z.
+- **Analyze with AI:** the server rebuilds a technical snapshot from stored candles (recent bars, indicators, structure events, volume profile and your drawings), and Claude streams back a bias, key levels and a bullish and a bearish scenario. One click plots Claude's levels on the chart. It uses the same model, budget check and usage log as Ask Claude (`lib/ai/chartAnalysis.ts`, `POST /api/stocks/[ticker]/chart-analysis`).
+
+Drawings (per ticker) and the layout are saved in the browser's localStorage, so they stay on the device you drew them on. Price history is daily, so there are no intraday timeframes.
+
 ## How it maps to the spec
 
 - **Pages (3):** landing page with market brief, factor chips and portfolio grid; stock detail page with Analysis, Chart, Technicals, Fundamentals, Earnings, News and Ask Claude tabs; add-stock modal with editable exposures; Settings with factors, weights, budget, schedules and the usage panel.
