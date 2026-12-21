@@ -4,8 +4,9 @@ import { atr, bollinger, ema, macd, rsi, sma, stdDev, type Series } from "../ind
 import { CDC_ZONE_COLOR, cdcActionZone } from "./cdc";
 import { ichimoku, parabolicSar, rollingVwap, stochastic, supertrend, tsi, waveTrend } from "./moreIndicators";
 import type { Candle } from "./types";
+import type { CustomIndicator } from "./customIndicator";
 
-export const STUDY_KINDS = ["sma", "ema", "bb", "volume", "rsi", "macd", "stddev", "atr", "structure", "vrvp", "cdc", "supertrend", "ichimoku", "vwap", "psar", "stoch", "wavetrend", "tsi"] as const;
+export const STUDY_KINDS = ["sma", "ema", "bb", "volume", "rsi", "macd", "stddev", "atr", "structure", "vrvp", "cdc", "supertrend", "ichimoku", "vwap", "psar", "stoch", "wavetrend", "tsi", "custom"] as const;
 export type StudyKind = (typeof STUDY_KINDS)[number];
 
 export interface Study {
@@ -14,6 +15,8 @@ export interface Study {
   params: Record<string, number>;
   color: string;
   hidden?: boolean;
+  /** kind "custom": the indicator the user made. Its code runs in a Web Worker, not in computeStudy. */
+  custom?: CustomIndicator;
 }
 
 export interface ParamDef {
@@ -188,6 +191,7 @@ export const STUDY_DEFS: Record<StudyKind, StudyDef> = {
     ],
     multiple: false,
   },
+  custom: { kind: "custom", name: "Custom indicator", short: "Custom", description: "An indicator you wrote with Claude.", placement: "pane", params: [], multiple: true },
 };
 
 /** Colours handed out to new studies, in order. */
@@ -231,6 +235,7 @@ export function sanitizeStudy(s: Study): Study {
 
 export function studyTitle(s: Study): string {
   const def = STUDY_DEFS[s.kind];
+  if (s.kind === "custom") return s.custom?.name ?? "Custom";
   if (s.kind === "volume") return "Vol";
   if (s.kind === "structure") return `Structure ${s.params.length}`;
   if (s.kind === "vrvp") return `VPVR ${s.params.rows}`;
@@ -266,6 +271,21 @@ export interface StudyOutput {
   barColors?: (string | null)[];
   /** Signals marked on the price bars. */
   markers?: StudyMarker[];
+  /** Where to draw it, when that is not fixed by the kind (custom indicators). */
+  placement?: "overlay" | "pane";
+}
+
+/** Overlay on the price bars, or a pane of its own. */
+export function placementOf(o: StudyOutput): "overlay" | "pane" {
+  return o.placement ?? STUDY_DEFS[o.study.kind].placement;
+}
+
+/** The plots of a custom indicator from the series its code returned. */
+export function customOutput(study: Study, series: (number | null)[][] | null): StudyOutput {
+  const ind = study.custom;
+  if (!ind) return { study, plots: [] };
+  const plots: Plot[] = (series ?? []).slice(0, ind.plots.length).map((values, i) => ({ key: `p${i}`, label: ind.plots[i].name, color: i === 0 ? study.color : ind.plots[i].color, style: ind.plots[i].style, values }));
+  return { study, plots, guides: ind.pane === "pane" ? ind.guides : undefined, placement: ind.pane };
 }
 
 export const UP = "#34d399";
@@ -277,6 +297,8 @@ export function computeStudy(study: Study, candles: Candle[]): StudyOutput {
   const p = study.params;
   const c = study.color;
   switch (study.kind) {
+    case "custom":
+      return customOutput(study, null);
     case "sma":
       return { study, plots: [{ key: "v", label: "SMA", color: c, style: "line", values: sma(closes, p.length) }] };
     case "ema":

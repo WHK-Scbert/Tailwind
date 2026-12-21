@@ -3,7 +3,7 @@
 // https://platform.claude.com/docs/en/about-claude/pricing before relying on the cost figures.
 import type Anthropic from "@anthropic-ai/sdk";
 
-export type JobName = "market_brief" | "stock_card" | "deep_analysis" | "exposures" | "strategy" | "earnings_call" | "portfolio_review";
+export type JobName = "market_brief" | "stock_card" | "deep_analysis" | "exposures" | "strategy" | "indicator" | "earnings_call" | "portfolio_review";
 
 export const MODELS = {
   opus: "claude-opus-5-5",
@@ -36,6 +36,8 @@ export const JOBS: Record<JobName, JobConfig> = {
   earnings_call: { model: MODELS.sonnet, maxTokens: 6000, effort: "medium", thinking: { type: "between_tools" } },
   portfolio_review: { model: MODELS.sonnet, maxTokens: 3500, effort: "medium", thinking: { type: "between_tools" } },
   strategy: { model: MODELS.opus, maxTokens: 16000, effort: "medium", thinking: { type: "adaptive" } },
+  // Custom chart indicators: writing correct code from a description, Python or R.
+  indicator: { model: MODELS.opus, maxTokens: 16000, effort: "medium", thinking: { type: "adaptive" } },
 };
 
 /** USD per million tokens. Cache writes (5-minute TTL) cost 1.25x input. Batch API is 50% off. */

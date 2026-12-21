@@ -56,3 +56,17 @@ export function indexOfDate(candles: { date: string }[], date: string): number {
   }
   return ans;
 }
+
+/** Position of an anchor on the bar axis: its bar's index plus its shift. May lie past the last bar. */
+export function anchorPos(candles: { date: string }[], a: { date: string; shift?: number }): number {
+  return indexOfDate(candles, a.date) + (a.shift ?? 0);
+}
+
+/** The anchor for a position on the bar axis. Positions past the last bar keep the last bar's date and a shift. */
+export function anchorFromPos(candles: { date: string }[], pos: number, price: number): { date: string; price: number; shift?: number } {
+  const n = candles.length;
+  const at = Math.max(0, pos);
+  const base = Math.min(n - 1, Math.floor(at + 1e-9));
+  const shift = Math.round((at - base) * 1000) / 1000;
+  return shift ? { date: candles[base].date, price, shift } : { date: candles[base].date, price };
+}

@@ -21,12 +21,13 @@ import {
   type Time,
 } from "lightweight-charts";
 import type { MarketStructure } from "@/lib/chart/structure";
-import { newId, STUDY_DEFS, type StudyOutput } from "@/lib/chart/studies";
-import { heikinAshi, indexOfDate } from "@/lib/chart/timeframe";
+import { newId, placementOf, type StudyOutput } from "@/lib/chart/studies";
+import { anchorFromPos, anchorPos, heikinAshi, indexOfDate } from "@/lib/chart/timeframe";
 import { POINTS_NEEDED, type Anchor, type Candle, type Drawing, type DrawingType } from "@/lib/chart/types";
 import { DrawingLayer, type Hit } from "./drawingLayer";
 import { ForecastOverlay, type Forecast } from "./ForecastOverlay";
 import { VolumeCandleSeries } from "./volumeCandles";
+import { useTheme } from "@/components/ThemeToggle";
 
 export const CHART_TYPES = ["candles", "hollow", "volume", "bars", "heikin", "line", "area"] as const;
 export type ChartType = (typeof CHART_TYPES)[number];
@@ -57,6 +58,8 @@ interface Props {
   tool: DrawingType | null;
   magnet: boolean;
   drawColor: string;
+  /** The emoji the emoji tool stamps. */
+  drawEmoji?: string;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   /** Called once before a change that should be undoable. */
@@ -77,7 +80,8 @@ const t = (d: string) => d as Time;
 
 interface Drag {
   hit: Hit;
-  startIndex: number;
+  /** Position on the bar axis where the drag began. */
+  startPos: number;
   startPrice: number;
   original: Drawing;
   moved: boolean;
@@ -92,7 +96,8 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
   const lastKey = useRef<string>("");
   const latest = useRef(props);
   latest.current = props;
-  const pending = useRef<{ drawing: Drawing; x: number; y: number } | null>(null);
+  /** The drawing being placed: `fixed` holds the anchors already clicked, the drawing adds the one under the pointer. */
+  const pending = useRef<{ drawing: Drawing; fixed: Anchor[]; need: number; x: number; y: number; at: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const swallow = useRef(false);
   // The chart and main series as state too, so the replay overlay re-renders when they change.
@@ -137,6 +142,8 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
     },
   }));
 
+  const theme = useTheme();
+
   // Create the chart once.
   useEffect(() => {
     if (!box.current) return;
@@ -153,7 +160,7 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
         attributionLogo: false,
       },
       grid: { vertLines: { color: border + "40" }, horzLines: { color: border + "40" } },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { labelBackgroundColor: "#1f2733" }, horzLine: { labelBackgroundColor: "#1f2733" } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { labelBackgroundColor: "#334155" }, horzLine: { labelBackgroundColor: "#334155" } },
       rightPriceScale: { borderColor: border },
       timeScale: { borderColor: border, rightOffset: 6, minBarSpacing: 0.5 },
     });
@@ -235,7 +242,7 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
     for (const out of outputs) {
       if (out.study.hidden || out.plots.length === 0) continue;
       const isVolume = out.study.kind === "volume";
-      const own = STUDY_DEFS[out.study.kind].placement === "pane";
+      const own = placementOf(out) === "pane";
       const pane = own ? ++paneIndex : 0;
       let first: ISeriesApi<SeriesType> | null = null;
       for (const plot of out.plots) {
@@ -300,7 +307,18 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
     lastKey.current = seriesKey;
     requestAnimationFrame(reportLayout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candles, seriesKey, chartType, scale, outputs, earningsDates, tradeMarkers]);
+  }, [candles, seriesKey, chartType, scale, outputs, earningsDates, tradeMarkers, theme]);
+
+  // Light or dark: repaint the chart's own background, text and grid. The series are redrawn by the effect above.
+  useEffect(() => {
+    const border = css("--border", "#1f2733");
+    chartRef.current?.applyOptions({
+      layout: { background: { type: ColorType.Solid, color: css("--surface", "#0c1017") }, textColor: css("--text-2", "#8f9bad"), panes: { separatorColor: border, separatorHoverColor: border + "aa" } },
+      grid: { vertLines: { color: border + "40" }, horzLines: { color: border + "40" } },
+      rightPriceScale: { borderColor: border },
+      timeScale: { borderColor: border },
+    });
+  }, [theme]);
 
   // Keep the canvas layer in step with the props.
   const { drawings, hideDrawings, selectedId, structure, profileRows, tool } = props;
@@ -329,8 +347,8 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       const size = chartRef.current?.paneSize(0);
       return Boolean(size && x >= 0 && y >= 0 && x <= size.width && y <= size.height);
     };
-    /** Bar index and price under a point of the price pane. */
-    const locate = (x: number, y: number): { index: number; price: number } | null => {
+    /** Position on the bar axis (may lie past the last bar) and price under a point of the price pane. */
+    const locate = (x: number, y: number): { pos: number; price: number } | null => {
       const chart = chartRef.current;
       const main = mainRef.current;
       const c = latest.current.candles;
@@ -338,16 +356,19 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       const logical = chart.timeScale().coordinateToLogical(x);
       const price = main.coordinateToPrice(y);
       if (logical === null || price === null) return null;
-      const index = Math.min(c.length - 1, Math.max(0, Math.round(logical)));
-      return { index, price };
+      return { pos: Math.max(0, logical), price };
     };
-    const anchorAt = (x: number, y: number): Anchor | null => {
+    /** The anchor under a point. Freehand strokes keep the exact position; everything else snaps to a bar. */
+    const anchorAt = (x: number, y: number, free = false): Anchor | null => {
       const at = locate(x, y);
       if (!at) return null;
-      const bar = latest.current.candles[at.index];
+      const c = latest.current.candles;
+      if (free) return anchorFromPos(c, at.pos, at.price);
+      const pos = Math.round(at.pos);
       let price = at.price;
-      if (latest.current.magnet) price = [bar.open, bar.high, bar.low, bar.close].reduce((best, v) => (Math.abs(v - at.price) < Math.abs(best - at.price) ? v : best));
-      return { date: bar.date, price };
+      const bar = c[pos];
+      if (bar && latest.current.magnet) price = [bar.open, bar.high, bar.low, bar.close].reduce((best, v) => (Math.abs(v - at.price) < Math.abs(best - at.price) ? v : best));
+      return anchorFromPos(c, pos, price);
     };
     const commit = (d: Drawing) => {
       const p = latest.current;
@@ -358,6 +379,18 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       p.onSelect(d.id);
       p.onToolDone();
     };
+    /** Finish a drawing with any number of points (polyline, path) on the points clicked so far. */
+    const finishOpen = () => {
+      const pend = pending.current;
+      if (!pend || pend.need !== 0) return false;
+      if (pend.fixed.length >= 2) commit({ ...pend.drawing, points: pend.fixed });
+      else {
+        pending.current = null;
+        layerRef.current?.set({ pending: null });
+      }
+      return true;
+    };
+    const THICK = new Set<DrawingType>(["trend", "ray", "extended", "infoline", "arrow", "brush", "polyline", "path", "curve", "arc", "forecast"]);
 
     const down = (e: PointerEvent) => {
       if (e.button !== 0) return;
@@ -370,19 +403,43 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
         e.stopPropagation();
       };
       if (p.tool) {
-        const a = anchorAt(x, y);
+        const need = POINTS_NEEDED[p.tool];
+        const a = anchorAt(x, y, need === -1);
         if (!a) return;
         stop();
-        if (pending.current) {
-          const d = pending.current.drawing;
-          commit({ ...d, points: [d.points[0], a] });
+        const pend = pending.current;
+        if (pend) {
+          // A second click on the last point ends a polyline or path.
+          if (pend.need === 0 && pend.fixed.length >= 2 && Math.hypot(x - pend.x, y - pend.y) < 6 && e.timeStamp - pend.at < 500) {
+            finishOpen();
+            return;
+          }
+          const fixed = [...pend.fixed, a];
+          if (pend.need > 0 && fixed.length >= pend.need) {
+            commit({ ...pend.drawing, points: fixed });
+            return;
+          }
+          pending.current = { ...pend, fixed, drawing: { ...pend.drawing, points: [...fixed, a] }, x, y, at: e.timeStamp };
+          layerRef.current?.set({ pending: pending.current.drawing });
           return;
         }
-        const d: Drawing = { id: newId("d"), type: p.tool, points: POINTS_NEEDED[p.tool] === 1 ? [a] : [a, a], color: p.drawColor, width: p.tool === "trend" || p.tool === "ray" || p.tool === "extended" ? 2 : 1 };
+        const d: Drawing = { id: newId("d"), type: p.tool, points: [a], color: p.drawColor, width: THICK.has(p.tool) ? 2 : 1 };
         if (p.tool === "text") d.text = "Note";
-        if (POINTS_NEEDED[p.tool] === 1) commit(d);
+        if (p.tool === "emoji") d.text = p.drawEmoji || "⭐";
+        if (p.tool === "long" || p.tool === "short") {
+          // One click places the trade: entry here, target and stop a fixed distance away on screen, 20 bars wide.
+          const main = mainRef.current;
+          const k = p.tool === "long" ? -1 : 1;
+          const target = main?.coordinateToPrice(y + 70 * k) ?? a.price;
+          const stopPrice = main?.coordinateToPrice(y - 35 * k) ?? a.price;
+          const c = p.candles;
+          const right = anchorPos(c, a) + 20;
+          d.points = [a, anchorFromPos(c, right, target), anchorFromPos(c, right, stopPrice)];
+          commit(d);
+        } else if (need === 1) commit(d);
         else {
-          pending.current = { drawing: d, x, y };
+          if (need !== -1) d.points = [a, a];
+          pending.current = { drawing: d, fixed: [a], need, x, y, at: e.timeStamp };
           layerRef.current?.set({ pending: d });
         }
         return;
@@ -396,19 +453,26 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       p.onSelect(hit.id);
       const at = locate(x, y);
       const original = p.drawings.find((d) => d.id === hit.id);
-      if (at && original) drag.current = { hit, startIndex: at.index, startPrice: at.price, original, moved: false };
+      if (at && original) drag.current = { hit, startPos: at.pos, startPrice: at.price, original, moved: false };
     };
 
     const move = (e: PointerEvent) => {
       const { x, y } = local(e);
       const p = latest.current;
       const layer = layerRef.current;
-      if (pending.current) {
-        const a = anchorAt(x, y);
+      const pend = pending.current;
+      if (pend) {
+        const a = anchorAt(x, y, pend.need === -1);
         if (!a) return;
-        const d = pending.current.drawing;
-        pending.current.drawing = { ...d, points: [d.points[0], a] };
-        layer?.set({ pending: pending.current.drawing });
+        if (pend.need === -1) {
+          // Freehand: every few pixels of travel adds a point, up to a sane limit.
+          if (Math.hypot(x - pend.x, y - pend.y) < 3 || pend.fixed.length >= 600) return;
+          pend.fixed = [...pend.fixed, a];
+          pend.x = x;
+          pend.y = y;
+          pend.drawing = { ...pend.drawing, points: pend.fixed };
+        } else pend.drawing = { ...pend.drawing, points: [...pend.fixed, a] };
+        layer?.set({ pending: pend.drawing });
         return;
       }
       const g = drag.current;
@@ -416,8 +480,9 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
         const at = locate(x, y);
         if (!at) return;
         const c = p.candles;
+        const di = Math.round(at.pos - g.startPos);
         if (!g.moved) {
-          if (at.index === g.startIndex && Math.abs(at.price - g.startPrice) < 1e-9) return;
+          if (di === 0 && Math.abs(at.price - g.startPrice) < 1e-9) return;
           g.moved = true;
           p.onBeginEdit();
         }
@@ -427,9 +492,11 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
           if (!a) return;
           points = g.original.points.map((q, i) => (i === g.hit.handle ? a : q));
         } else {
-          const di = at.index - g.startIndex;
           const dp = at.price - g.startPrice;
-          points = g.original.points.map((q) => ({ date: c[Math.min(c.length - 1, Math.max(0, indexOfDate(c, q.date) + di))].date, price: q.price + dp }));
+          // Keep the shape rigid: when its left edge would pass the first bar, the whole drawing stops there.
+          const least = Math.min(...g.original.points.map((q) => anchorPos(c, q)));
+          const shift = Math.max(di, -least);
+          points = g.original.points.map((q) => anchorFromPos(c, anchorPos(c, q) + shift, q.price + dp));
         }
         p.onDrawingsChange(p.drawings.map((d) => (d.id === g.original.id ? { ...d, points } : d)));
         return;
@@ -443,11 +510,19 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       const pend = pending.current;
       if (pend) {
         const { x, y } = local(e);
+        if (pend.need === -1) commit({ ...pend.drawing, points: pend.fixed });
         // Press, drag, release places both anchors in one gesture; a plain click waits for a second click.
-        if (Math.hypot(x - pend.x, y - pend.y) > 8) commit(pend.drawing);
+        else if (pend.need === 2 && pend.fixed.length === 1 && Math.hypot(x - pend.x, y - pend.y) > 8) commit(pend.drawing);
       }
       drag.current = null;
       setTimeout(() => (swallow.current = false), 0);
+    };
+
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Enter" && finishOpen()) e.preventDefault();
+    };
+    const dbl = () => {
+      finishOpen();
     };
 
     // Keep the chart from panning while a drawing is being placed or moved.
@@ -461,6 +536,8 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", upHandler);
     window.addEventListener("pointercancel", upHandler);
+    window.addEventListener("keydown", key);
+    el.addEventListener("dblclick", dbl, true);
     return () => {
       el.removeEventListener("pointerdown", down, true);
       el.removeEventListener("mousedown", block, true);
@@ -468,6 +545,8 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", upHandler);
       window.removeEventListener("pointercancel", upHandler);
+      window.removeEventListener("keydown", key);
+      el.removeEventListener("dblclick", dbl, true);
     };
   }, []);
 

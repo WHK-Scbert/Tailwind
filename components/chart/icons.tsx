@@ -93,6 +93,11 @@ const PATHS = {
     </>
   ),
   open: <path d="M11 3h6v6M17 3l-8 8M14 12v4.5H3.5V6H8" />,
+  pitchfork: <path d="M3 16l4-4M7 12l9-9M5 8l9-5M9 16l8-6M5 8l4 8" />,
+  pattern: <path d="M2.5 14l4-8 3.5 6 3.5-8 4 10" />,
+  predict: <path d="M3.5 4.5h13v11h-13zM3.5 11h13M10 9V6.5M8.5 8L10 6.5 11.5 8" />,
+  brush: <path d="M4 16c2 0 3-1 3-3l7-8 2 2-8 7c-2 0-2 1-4 2zM13 6l2 2" />,
+  code: <path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11 4.5l-2 11" />,
   backtest: <path d="M3 16.5h14M3.5 13.5l3.5-4 3 2.5 5.5-6.5M12.5 5.5h3v3" />,
 } satisfies Record<string, ReactNode>;
 

@@ -4,9 +4,10 @@
 // while the user pans, zooms or drags the price scale.
 import type { IChartApi, IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, Logical, SeriesAttachedParameter, SeriesType, Time } from "lightweight-charts";
 import type { MarketStructure } from "@/lib/chart/structure";
-import { indexOfDate } from "@/lib/chart/timeframe";
+import { anchorPos, indexOfDate } from "@/lib/chart/timeframe";
 import { FIB_LEVELS, fibPrice, type Candle, type Drawing } from "@/lib/chart/types";
 import { volumeProfile, type VolumeProfile } from "@/lib/chart/volumeProfile";
+import { paintExtra, type HitShape } from "./moreDrawings";
 
 export interface Scene {
   candles: Candle[];
@@ -46,6 +47,9 @@ interface Pt {
   y: number;
 }
 
+/** Freehand strokes move as a whole: they have no anchor handles. */
+const FREEHAND = new Set(["brush", "highlighter"]);
+
 function distToSegment(p: Pt, a: Pt, b: Pt) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -76,6 +80,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private axisViews: ISeriesPrimitiveAxisView[] = [];
   private profileCache: { key: string; profile: VolumeProfile | null } | null = null;
   private fixedProfiles = new Map<string, { key: string; profile: VolumeProfile | null }>();
+  /** What each drawing covered on the last paint, for the tools painted by moreDrawings. */
+  private shapes = new Map<string, HitShape>();
 
   constructor() {
     const renderer: IPrimitivePaneRenderer = {
@@ -135,7 +141,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   private pts(d: Drawing, p: Projector): Pt[] {
-    return d.points.map((a) => ({ x: p.x(a.date), y: p.y(a.price) }));
+    const c = this.scene.candles;
+    return d.points.map((a) => ({ x: p.xi(anchorPos(c, a)), y: p.y(a.price) }));
   }
 
   private fixedProfile(d: Drawing): { profile: VolumeProfile | null; from: number; to: number } {
@@ -166,7 +173,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     const order = [...s.drawings].reverse().sort((a, b) => Number(b.id === s.selectedId) - Number(a.id === s.selectedId));
     for (const d of order) {
       const pts = this.pts(d, p);
-      if (d.id === s.selectedId || d.points.length === 2) {
+      if (!FREEHAND.has(d.type) && (d.id === s.selectedId || d.points.length === 2)) {
         const handle = pts.findIndex((q) => Math.hypot(q.x - x, q.y - y) <= HIT + 3);
         if (handle >= 0 && !(d.type === "hline" && d.id !== s.selectedId)) return { id: d.id, handle };
       }
@@ -220,6 +227,12 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         if (m.x < x1 - HIT || m.x > x2 + HIT) return false;
         return FIB_LEVELS.some((l) => Math.abs(m.y - p.y(fibPrice(d.points[0].price, d.points[1].price, l))) <= HIT) || distToSegment(m, a, b) <= HIT;
       }
+      default: {
+        const shape = this.shapes.get(d.id);
+        if (!shape) return false;
+        const reach = d.type === "highlighter" ? HIT + 6 : HIT;
+        return shape.boxes.some(([x1, y1, x2, y2]) => m.x >= x1 && m.x <= x2 && m.y >= y1 && m.y <= y2) || shape.segs.some(([q1, q2]) => distToSegment(m, q1, q2) <= reach);
+      }
     }
   }
 
@@ -234,6 +247,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     ctx.textBaseline = "middle";
     if (s.profileRows) this.paintVisibleProfile(ctx, p, s.profileRows);
     if (s.structure) this.paintStructure(ctx, p, s.structure);
+    this.shapes.clear();
     if (!s.hidden) {
       for (const d of s.drawings) this.paintDrawing(ctx, p, d, d.id === s.selectedId, d.id === s.hoverId);
       if (s.pending) this.paintDrawing(ctx, p, s.pending, true, false);
@@ -311,9 +325,17 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       case "vprofile":
         if (b) this.paintFixedProfile(ctx, p, d, a, b);
         break;
+      default: {
+        const hit: HitShape = { segs: [], boxes: [] };
+        const c = this.scene.candles;
+        paintExtra({ ctx, w: p.w, h: p.h, candles: c, pos: d.points.map((q) => anchorPos(c, q)), xi: p.xi, y: p.y, hit, fmt, up: UP, down: DOWN }, d, pts);
+        this.shapes.set(d.id, hit);
+        ctx.globalAlpha = 1;
+        ctx.font = FONT;
+      }
     }
     ctx.setLineDash([]);
-    if (selected) {
+    if (selected && !FREEHAND.has(d.type)) {
       for (const q of pts) {
         ctx.beginPath();
         ctx.arc(q.x, q.y, 4.5, 0, Math.PI * 2);

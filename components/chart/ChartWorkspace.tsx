@@ -6,10 +6,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AiLevel, ChartContext } from "@/lib/chart/context";
 import { marketStructure } from "@/lib/chart/structure";
-import { computeStudy, DEFAULT_STUDIES, makeStudy, newId, sanitizeStudy, STUDY_COLORS, STUDY_DEFS, STUDY_KINDS, studyTitle, type Study, type StudyKind, type StudyOutput } from "@/lib/chart/studies";
+import { computeStudy, customOutput, DEFAULT_STUDIES, makeStudy, newId, placementOf, sanitizeStudy, STUDY_COLORS, STUDY_DEFS, STUDY_KINDS, studyTitle, type Study, type StudyKind, type StudyOutput } from "@/lib/chart/studies";
 import { aggregateCandles } from "@/lib/chart/timeframe";
 import { atr } from "@/lib/indicators";
-import { DRAWING_TYPES, TIMEFRAME_LABEL, TIMEFRAMES, type Candle, type Drawing, type DrawingType, type Timeframe } from "@/lib/chart/types";
+import { DRAWING_TYPES, EMOJI, POINTS_NEEDED, TEXT_TOOLS, TIMEFRAME_LABEL, TIMEFRAMES, TOOL_GROUPS, TOOLS, type Candle, type Drawing, type DrawingType, type Timeframe, type ToolGroupId } from "@/lib/chart/types";
+import { CustomIndicator } from "@/lib/chart/customIndicator";
+import { IndicatorBuilder } from "./IndicatorBuilder";
+import { runIndicator } from "./runIndicator";
 import { api, EmptyState, ErrorState, Skeleton, type ApiErr } from "../States";
 import { AiPanel } from "./AiPanel";
 import type { TimeMachineResult } from "@/lib/chart/timemachine";
@@ -31,19 +34,8 @@ interface CandleData {
   earningsDates: string[];
 }
 
-const TOOLS: { type: DrawingType; label: string; icon: IconName; key?: string }[] = [
-  { type: "trend", label: "Trend line", icon: "trend", key: "T" },
-  { type: "ray", label: "Ray", icon: "ray" },
-  { type: "extended", label: "Extended line", icon: "extended" },
-  { type: "hline", label: "Horizontal line", icon: "hline", key: "H" },
-  { type: "hray", label: "Horizontal ray", icon: "hray" },
-  { type: "vline", label: "Vertical line", icon: "vline", key: "V" },
-  { type: "rect", label: "Rectangle", icon: "rect", key: "R" },
-  { type: "fib", label: "Fibonacci retracement", icon: "fib", key: "F" },
-  { type: "measure", label: "Price range", icon: "measure", key: "M" },
-  { type: "vprofile", label: "Fixed range volume profile", icon: "vprofile", key: "P" },
-  { type: "text", label: "Text note", icon: "text" },
-];
+const GROUP_ICON: Record<ToolGroupId, IconName> = { lines: "trend", pitchfork: "pitchfork", fib: "fib", patterns: "pattern", predict: "predict", shapes: "brush", notes: "text" };
+const LIBRARY_KEY = "mp.chart.indicators.v1";
 
 /** Range shortcuts, in daily bars. 0 shows everything. */
 const RANGES: [string, number][] = [
@@ -99,6 +91,16 @@ function cleanDrawings(raw: unknown): Drawing[] {
 const fmtPrice = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(n) ? "–" : n.toFixed(2));
 const fmtVol = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : `${Math.round(n)}`);
 
+/** How to place a tool, for the hint under the chart. */
+function placeHint(tool: DrawingType): string {
+  const need = POINTS_NEEDED[tool];
+  if (need === -1) return "press and drag to draw.";
+  if (need === 0) return "click each point; double-click or press Enter to finish.";
+  if (need === 1) return tool === "long" || tool === "short" ? "click the entry price; then drag the target and stop." : "click on the chart to place.";
+  if (need === 2) return "click the first point, then the second.";
+  return `click ${need} points in order.`;
+}
+
 interface WorkspaceProps {
   ticker: string;
   /**
@@ -133,6 +135,14 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const [paneTops, setPaneTops] = useState<number[]>([0]);
   const [menu, setMenu] = useState<"indicators" | "type" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [openGroup, setOpenGroup] = useState<ToolGroupId | null>(null);
+  const [drawEmoji, setDrawEmoji] = useState(EMOJI[0]);
+  /** Indicators the user has made, kept in this browser. */
+  const [library, setLibrary] = useState<CustomIndicator[]>([]);
+  /** The indicator builder: closed, making a new one, or changing one. */
+  const [builder, setBuilder] = useState<{ initial: CustomIndicator | null } | null>(null);
+  /** Series each custom indicator on the chart returned, by study id. */
+  const [customSeries, setCustomSeries] = useState<Record<string, { key: string; series: (number | null)[][] | null }>>({});
   const [fullscreen, setFullscreen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [tmOpen, setTmOpen] = useState(false);
@@ -169,8 +179,10 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
       if (s.chartType && CHART_TYPES.includes(s.chartType)) setChartType(s.chartType);
       if (s.scale === "normal" || s.scale === "log" || s.scale === "percent") setScale(s.scale);
       if (typeof s.magnet === "boolean") setMagnet(s.magnet);
-      if (Array.isArray(s.studies)) setStudies(s.studies.filter((x) => x && STUDY_KINDS.includes(x.kind) && typeof x.id === "string").map(sanitizeStudy));
+      if (Array.isArray(s.studies)) setStudies(s.studies.filter((x) => x && STUDY_KINDS.includes(x.kind) && typeof x.id === "string" && (x.kind !== "custom" || CustomIndicator.safeParse(x.custom).success)).map(sanitizeStudy));
     }
+    const lib = readJson<unknown[]>(LIBRARY_KEY);
+    if (Array.isArray(lib)) setLibrary(lib.flatMap((x) => { const p = CustomIndicator.safeParse(x); return p.success ? [p.data] : []; }));
     setDrawings(cleanDrawings(readJson(drawingsKey(ticker))));
     setHistory({ past: [], future: [] });
     setRestored(true);
@@ -184,7 +196,27 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
 
   // ----- derived series -----
   const bars = useMemo(() => aggregateCandles(data?.candles ?? [], timeframe), [data, timeframe]);
-  const outputs: StudyOutput[] = useMemo(() => studies.map((s) => computeStudy(s, bars)), [studies, bars]);
+  // Custom indicators run in a Web Worker, so their series arrive a moment after the bars.
+  const barsKey = `${ticker}:${timeframe}:${bars.length}:${bars[bars.length - 1]?.date ?? ""}:${bars[bars.length - 1]?.close ?? ""}`;
+  useEffect(() => {
+    let live = true;
+    for (const s of studies) {
+      if (s.kind !== "custom" || !s.custom || bars.length === 0) continue;
+      const key = `${barsKey}:${s.custom.code}`;
+      if (customSeries[s.id]?.key === key) continue;
+      void runIndicator(s.custom.code, bars).then((r) => {
+        if (live) setCustomSeries((m) => ({ ...m, [s.id]: { key, series: r.ok ? r.series : null } }));
+      });
+    }
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studies, barsKey]);
+  const outputs: StudyOutput[] = useMemo(
+    () => studies.map((s) => (s.kind === "custom" ? customOutput(s, customSeries[s.id]?.key.startsWith(`${barsKey}:`) ? customSeries[s.id].series : null) : computeStudy(s, bars))),
+    [studies, bars, customSeries, barsKey],
+  );
   const structureStudy = studies.find((s) => s.kind === "structure" && !s.hidden);
   const structureLength = structureStudy?.params.length ?? null;
   const structure = useMemo(() => (structureLength ? marketStructure(bars, structureLength) : null), [bars, structureLength]);
@@ -236,6 +268,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const toolDone = useCallback(() => setTool(null), []);
   const pickTool = (t: DrawingType | null) => {
     setTool(t);
+    setOpenGroup(null);
     if (t) {
       setSelectedId(null);
       setHideDrawings(false);
@@ -316,6 +349,30 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   };
   const patchStudy = (id: string, patch: Partial<Study>) => setStudies((ss) => ss.map((s) => (s.id === id ? sanitizeStudy({ ...s, ...patch }) : s)));
   const removeStudy = (id: string) => setStudies((ss) => ss.filter((s) => s.id !== id));
+  const addCustom = (ind: CustomIndicator) => {
+    setStudies((ss) => [...ss, { ...makeStudy("custom", ss), color: ind.plots[0].color, custom: ind }]);
+    setMenu(null);
+  };
+  /** Save an indicator from the builder: keep it in the library, refresh copies on the chart, and add a new one to the chart. */
+  const saveCustom = (ind: CustomIndicator) => {
+    const isNew = !library.some((x) => x.id === ind.id);
+    const next = isNew ? [...library, ind] : library.map((x) => (x.id === ind.id ? ind : x));
+    setLibrary(next);
+    writeJson(LIBRARY_KEY, next);
+    setStudies((ss) => {
+      const updated = ss.map((s) => (s.kind === "custom" && s.custom?.id === ind.id ? { ...s, color: ind.plots[0].color, custom: ind } : s));
+      return isNew || !ss.some((s) => s.custom?.id === ind.id) ? [...updated, { ...makeStudy("custom", updated), color: ind.plots[0].color, custom: ind }] : updated;
+    });
+    setBuilder(null);
+    setMenu(null);
+  };
+  const deleteCustom = (ind: CustomIndicator) => {
+    if (!window.confirm(`Delete the indicator "${ind.name}"? It is also removed from the chart. This cannot be undone.`)) return;
+    const next = library.filter((x) => x.id !== ind.id);
+    setLibrary(next);
+    writeJson(LIBRARY_KEY, next);
+    setStudies((ss) => ss.filter((s) => s.custom?.id !== ind.id));
+  };
 
   // ----- view -----
   const showRange = (label: string, dailyBars: number) => {
@@ -365,9 +422,11 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
         e.preventDefault();
         redo();
       } else if (e.key === "Escape") {
-        if (menu || editing) {
+        if (builder) setBuilder(null);
+        else if (menu || editing || openGroup) {
           setMenu(null);
           setEditing(null);
+          setOpenGroup(null);
         } else if (tool) setTool(null);
         else if (selectedId) setSelectedId(null);
       } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId && !selectedId.startsWith("tm-")) {
@@ -404,8 +463,8 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const selected = drawings.find((d) => d.id === selectedId) ?? null;
   const editingStudy = studies.find((s) => s.id === editing) ?? null;
 
-  const overlayStudies = outputs.filter((o) => STUDY_DEFS[o.study.kind].placement === "overlay");
-  const paneStudies = outputs.filter((o) => STUDY_DEFS[o.study.kind].placement === "pane");
+  const overlayStudies = outputs.filter((o) => placementOf(o) === "overlay");
+  const paneStudies = outputs.filter((o) => placementOf(o) === "pane");
   let shownPane = 0;
   const paneRows = paneStudies.map((o) => ({ out: o, pane: o.study.hidden ? null : ++shownPane }));
 
@@ -433,7 +492,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           <button className="inline-flex h-5 w-5 items-center justify-center rounded text-fg2 hover:text-fg" onClick={() => patchStudy(s.id, { hidden: !s.hidden })} aria-label={`${s.hidden ? "Show" : "Hide"} ${studyTitle(s)}`} title={s.hidden ? "Show" : "Hide"}>
             <Icon name={s.hidden ? "eyeOff" : "eye"} size={14} />
           </button>
-          <button className="inline-flex h-5 w-5 items-center justify-center rounded text-fg2 hover:text-fg" onClick={() => setEditing(s.id)} aria-label={`Settings for ${studyTitle(s)}`} title="Settings">
+          <button className="inline-flex h-5 w-5 items-center justify-center rounded text-fg2 hover:text-fg" onClick={() => (s.kind === "custom" ? setBuilder({ initial: s.custom ?? null }) : setEditing(s.id))} aria-label={`Settings for ${studyTitle(s)}`} title="Settings">
             <Icon name="gear" size={14} />
           </button>
           <button className="inline-flex h-5 w-5 items-center justify-center rounded text-fg2 hover:text-fg" onClick={() => removeStudy(s.id)} aria-label={`Remove ${studyTitle(s)}`} title="Remove">
@@ -567,7 +626,27 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
         {menu === "indicators" && (
           <div role="menu" className="absolute left-2 top-full z-40 mt-1 max-h-[70vh] w-[min(26rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-line bg-raised p-1 shadow-xl sm:left-40">
             <p className="px-2.5 py-1.5 text-xs uppercase tracking-wide text-fg2">Add an indicator</p>
-            {STUDY_KINDS.map((kind) => {
+            <p className="mt-1 border-t border-line px-2.5 pb-1 pt-2 text-xs uppercase tracking-wide text-fg2">Your indicators</p>
+            <button role="menuitem" className="flex w-full flex-col rounded px-2.5 py-1.5 text-left hover:bg-surface" onClick={() => { setMenu(null); setBuilder({ initial: null }); }}>
+              <span className="flex items-center gap-1.5 text-sm text-accent"><Icon name="code" size={15} /> Make your own</span>
+              <span className="text-xs text-fg2">Describe it in plain words, or paste Python or R. Claude writes the code.</span>
+            </button>
+            {library.map((ind) => (
+              <div key={ind.id} className="flex items-center gap-1 rounded px-2.5 py-1 hover:bg-surface">
+                <button role="menuitem" className="flex min-w-0 flex-1 flex-col text-left" onClick={() => addCustom(ind)}>
+                  <span className="truncate text-sm">{ind.name}</span>
+                  <span className="truncate text-xs text-fg2">{ind.summary}</span>
+                </button>
+                <button className={ICON_BTN} aria-label={`Change ${ind.name}`} title="Change" onClick={() => { setMenu(null); setBuilder({ initial: ind }); }}>
+                  <Icon name="gear" size={15} />
+                </button>
+                <button className={ICON_BTN} aria-label={`Delete ${ind.name}`} title="Delete" onClick={() => deleteCustom(ind)}>
+                  <Icon name="trash" size={15} />
+                </button>
+              </div>
+            ))}
+            <p className="mt-1 border-t border-line px-2.5 pb-1 pt-2 text-xs uppercase tracking-wide text-fg2">Built in</p>
+            {STUDY_KINDS.filter((kind) => kind !== "custom").map((kind) => {
               const def = STUDY_DEFS[kind];
               const taken = !def.multiple && studies.some((s) => s.kind === kind);
               return (
@@ -590,11 +669,14 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           <button className={ICON_BTN} aria-pressed={tool === null} onClick={() => pickTool(null)} aria-label="Cursor" title="Cursor: select and move drawings (Esc)">
             <Icon name="cursor" />
           </button>
-          {TOOLS.map((t) => (
-            <button key={t.type} className={ICON_BTN} aria-pressed={tool === t.type} onClick={() => pickTool(tool === t.type ? null : t.type)} aria-label={t.label} title={t.key ? `${t.label} (Alt+${t.key})` : t.label}>
-              <Icon name={t.icon} />
-            </button>
-          ))}
+          {TOOL_GROUPS.map((g) => {
+            const active = g.tools.find((t) => t.type === tool);
+            return (
+              <button key={g.id} className={ICON_BTN} aria-pressed={Boolean(active)} aria-haspopup="menu" aria-expanded={openGroup === g.id} onClick={() => setOpenGroup(openGroup === g.id ? null : g.id)} aria-label={g.label} title={active ? `${g.label}: ${active.label}` : g.label}>
+                <Icon name={GROUP_ICON[g.id]} />
+              </button>
+            );
+          })}
           <span className="my-1 h-px w-6 shrink-0 bg-line" aria-hidden />
           <button className={ICON_BTN} aria-pressed={magnet} onClick={() => setMagnet((m) => !m)} aria-label="Magnet: snap to open, high, low or close" title="Magnet: snap to open, high, low or close">
             <Icon name="magnet" />
@@ -606,6 +688,30 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
             <Icon name="trash" />
           </button>
         </div>
+
+        {/* Tools of the open group */}
+        {openGroup && <div className="fixed inset-0 z-30" onClick={() => setOpenGroup(null)} aria-hidden />}
+        {openGroup &&
+          TOOL_GROUPS.filter((g) => g.id === openGroup).map((g) => (
+            <div key={g.id} role="menu" aria-label={g.label} className="absolute left-11 top-1 z-40 max-h-[calc(100%-0.5rem)] w-64 overflow-y-auto rounded-lg border border-line bg-raised p-1 shadow-xl">
+              <p className="px-2.5 py-1.5 text-xs uppercase tracking-wide text-fg2">{g.label}</p>
+              {g.tools.map((t) => (
+                <button key={t.type} role="menuitemradio" aria-checked={tool === t.type} className="flex w-full items-center justify-between gap-3 rounded px-2.5 py-1.5 text-left text-sm hover:bg-surface" style={tool === t.type ? { color: "var(--accent)" } : undefined} onClick={() => pickTool(tool === t.type ? null : t.type)}>
+                  <span>{t.label}</span>
+                  {"key" in t && <span className="num text-xs text-fg2">Alt+{t.key}</span>}
+                </button>
+              ))}
+              {g.id === "notes" && (
+                <div className="mt-1 grid grid-cols-8 gap-0.5 border-t border-line p-1.5" role="group" aria-label="Emoji to place">
+                  {EMOJI.map((em) => (
+                    <button key={em} className="rounded p-0.5 text-base hover:bg-surface aria-pressed:bg-surface" aria-pressed={tool === "emoji" && drawEmoji === em} aria-label={`Place ${em}`} onClick={() => { setDrawEmoji(em); pickTool("emoji"); }}>
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
 
         {/* Chart */}
         <div className="relative min-w-0 flex-1">
@@ -626,6 +732,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
             tool={tool}
             magnet={magnet}
             drawColor={drawColor}
+            drawEmoji={drawEmoji}
             selectedId={selectedId}
             onSelect={setSelectedId}
             onBeginEdit={beginEdit}
@@ -676,7 +783,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           {/* Hint while placing a drawing */}
           {tool && (
             <div className="pointer-events-none absolute bottom-9 left-1/2 z-10 -translate-x-1/2 rounded-md border border-line bg-raised px-2.5 py-1 text-xs text-fg2">
-              {TOOLS.find((t) => t.type === tool)?.label}: click on the chart to place{tool === "hline" || tool === "hray" || tool === "vline" || tool === "text" ? "" : " the first point, then the second"}. Esc cancels.
+              {TOOLS.find((t) => t.type === tool)?.label}: {placeHint(tool)} Esc cancels.
             </div>
           )}
 
@@ -703,11 +810,20 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
               <button className={BAR_BTN} aria-pressed={Boolean(selected.dashed)} onClick={() => updateDrawing(selected.id, { dashed: !selected.dashed })} title="Dashed line">
                 Dashed
               </button>
-              {(selected.type === "text" || selected.type === "hline") && (
+              {selected.type === "emoji" && (
+                <select className="input h-7 w-14 py-0 text-sm" value={selected.text ?? EMOJI[0]} aria-label="Emoji" onChange={(e) => updateDrawing(selected.id, { text: e.target.value })}>
+                  {EMOJI.map((em) => (
+                    <option key={em} value={em}>
+                      {em}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {TEXT_TOOLS.has(selected.type) && selected.type !== "emoji" && (
                 <input
                   className="input h-7 w-32 py-0 text-xs"
                   value={selected.text ?? ""}
-                  maxLength={60}
+                  maxLength={120}
                   placeholder={selected.type === "text" ? "Note" : "Label"}
                   aria-label="Drawing text"
                   onChange={(e) => setDrawings((ds) => ds.map((d) => (d.id === selected.id ? { ...d, text: e.target.value } : d)))}
@@ -718,6 +834,8 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
               </button>
             </div>
           )}
+
+          {builder && <IndicatorBuilder bars={bars} initial={builder.initial} onSave={saveCustom} onClose={() => setBuilder(null)} />}
 
           {/* Indicator settings */}
           {editingStudy && (
