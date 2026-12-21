@@ -37,6 +37,9 @@ const FIB_CH = [0, 0.382, 0.5, 0.618, 1, 1.618];
 const FIB_TIME = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55];
 const FIB_FAN = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const FIB_CIRCLE = [0.382, 0.5, 0.618, 1, 1.618];
+const FIB_ARC = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const FIB_TREND_TIME = [0, 0.382, 0.618, 1, 1.382, 1.618, 2, 2.618, 3];
+const PHI = (1 + Math.sqrt(5)) / 2;
 const GANN: [string, number][] = [
   ["1x8", 8],
   ["1x4", 4],
@@ -182,6 +185,28 @@ export function paintExtra(env: PaintEnv, d: Drawing, pts: Pt[]): boolean {
   const bars = (i = 0, j = 1) => Math.round(Math.abs(env.pos[j] - env.pos[i]));
   const pct = (from: number, to: number) => (from !== 0 ? ((to - from) / from) * 100 : 0);
   const signed = (n: number, digits = 2) => `${n >= 0 ? "+" : ""}${n.toFixed(digits)}`;
+
+  /** One candle of a copied or imagined run of bars. */
+  const bar = (at: number, o: number, hi: number, lo: number, cl: number, wide: number) => {
+    const x = env.xi(at);
+    if (x < -20 || x > env.w + 20) return;
+    const color = cl >= o ? env.up : env.down;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.75;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, env.y(hi));
+    ctx.lineTo(x, env.y(lo));
+    ctx.stroke();
+    const top = Math.min(env.y(o), env.y(cl));
+    ctx.fillRect(x - wide / 2, top, wide, Math.max(1, Math.abs(env.y(o) - env.y(cl))));
+    ctx.restore();
+    hit.boxes.push([x - wide / 2, env.y(hi), x + wide / 2, env.y(lo)]);
+  };
+  const barWidth = () => Math.max(1, Math.abs(env.xi(1) - env.xi(0)) * 0.6);
 
   switch (d.type) {
     // ---------- lines ----------
@@ -651,6 +676,195 @@ export function paintExtra(env: PaintEnv, d: Drawing, pts: Pt[]): boolean {
       const a0 = ang(a);
       const sweep = turn(a0, ang(c)) <= turn(a0, ang(b)) ? turn(a0, ang(b)) : turn(a0, ang(b)) - Math.PI * 2;
       curve((t) => ({ x: o.x + r * Math.cos(a0 + sweep * t), y: o.y + r * Math.sin(a0 + sweep * t) }));
+      return true;
+    }
+
+    // ---------- added later: more Fibonacci tools, cycles, copied and imagined bars ----------
+    case "pitchfan": {
+      if (!b) return true;
+      if (!c) {
+        seg(a, b);
+        return true;
+      }
+      seg(b, c);
+      [0, 0.25, 0.5, 0.75, 1].forEach((l, i) => {
+        const q = { x: b.x + (c.x - b.x) * l, y: b.y + (c.y - b.y) * l };
+        dashed(() => seg(...far(a, q)), i % 2 === 1);
+      });
+      return true;
+    }
+    case "fibarc": {
+      if (!b) return true;
+      const r = dist(a, b);
+      dashed(() => seg(a, b));
+      // Half circles around the second anchor, opening back towards the first.
+      const side = a.y >= b.y ? 1 : -1;
+      FIB_ARC.forEach((l, i) => {
+        ctx.strokeStyle = LEVEL_COLORS[i % LEVEL_COLORS.length];
+        curve((t) => ({ x: b.x + r * l * Math.cos(Math.PI * t), y: b.y + side * r * l * Math.sin(Math.PI * t) }));
+        tag(String(l), b.x + r * l + 4, b.y, LEVEL_COLORS[i % LEVEL_COLORS.length]);
+      });
+      return true;
+    }
+    case "fibspiral": {
+      if (!b) return true;
+      const r0 = dist(a, b);
+      if (r0 < 1) return true;
+      const a0 = Math.atan2(b.y - a.y, b.x - a.x);
+      dashed(() => seg(a, b));
+      // The radius grows by the golden ratio every quarter turn; the spiral passes through the second anchor.
+      const from = -4 * Math.PI;
+      const to = 2.5 * Math.PI;
+      curve(
+        (t) => {
+          const th = from + (to - from) * t;
+          const r = r0 * Math.pow(PHI, th / (Math.PI / 2));
+          return { x: a.x + r * Math.cos(a0 + th), y: a.y + r * Math.sin(a0 + th) };
+        },
+        false,
+        0,
+        260,
+      );
+      return true;
+    }
+    case "fibwedge": {
+      if (!b) return true;
+      if (!c) {
+        seg(a, b);
+        return true;
+      }
+      const r = dist(a, b);
+      const a1 = Math.atan2(b.y - a.y, b.x - a.x);
+      let sweep = Math.atan2(c.y - a.y, c.x - a.x) - a1;
+      if (sweep > Math.PI) sweep -= Math.PI * 2;
+      if (sweep < -Math.PI) sweep += Math.PI * 2;
+      const reach = r * 1.618;
+      seg(a, { x: a.x + reach * Math.cos(a1), y: a.y + reach * Math.sin(a1) });
+      seg(a, { x: a.x + reach * Math.cos(a1 + sweep), y: a.y + reach * Math.sin(a1 + sweep) });
+      [0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618].forEach((l, i) => {
+        ctx.strokeStyle = LEVEL_COLORS[i % LEVEL_COLORS.length];
+        curve((t) => ({ x: a.x + r * l * Math.cos(a1 + sweep * t), y: a.y + r * l * Math.sin(a1 + sweep * t) }));
+        tag(String(l), a.x + r * l * Math.cos(a1) + 4, a.y + r * l * Math.sin(a1), LEVEL_COLORS[i % LEVEL_COLORS.length]);
+      });
+      return true;
+    }
+    case "fibtrendtime": {
+      if (!b) return true;
+      dashed(() => seg(a, b));
+      if (!c) return true;
+      dashed(() => seg(b, c));
+      const step = env.pos[1] - env.pos[0];
+      FIB_TREND_TIME.forEach((l, i) => {
+        const x = env.xi(env.pos[2] + step * l);
+        if (x < -50 || x > env.w + 50) return;
+        ctx.strokeStyle = LEVEL_COLORS[i % LEVEL_COLORS.length];
+        seg({ x, y: 0 }, { x, y: env.h });
+        tag(String(l), x + 4, env.h - 12, LEVEL_COLORS[i % LEVEL_COLORS.length]);
+      });
+      return true;
+    }
+    case "cypher":
+      if (pts.length >= 3) tint(pts.slice(0, 3), 0.12);
+      if (pts.length >= 5) tint(pts.slice(2, 5), 0.12);
+      path(pts);
+      letters(["X", "A", "B", "C", "D"]);
+      // B retraces XA; C extends XA, measured from X; D retraces XC.
+      ratio(0, 2, leg(1, 2) / leg(0, 1));
+      if (pts.length >= 4) ratio(1, 3, leg(0, 3) / leg(0, 1));
+      if (pts.length >= 5) ratio(0, 4, leg(3, 4) / leg(0, 3));
+      return true;
+    case "cyclic": {
+      if (!b) return true;
+      const step = Math.abs(env.pos[1] - env.pos[0]);
+      dashed(() => seg(a, b));
+      if (step < 1) return true;
+      const px = Math.abs(env.xi(step) - env.xi(0));
+      if (px < 3) return true;
+      // Start at the first cycle line on screen, so a long history costs nothing.
+      const first = Math.ceil((-50 - a.x) / px);
+      for (let k = first; k < first + 400; k++) {
+        const x = a.x + k * px;
+        if (x > env.w + 50) break;
+        seg({ x, y: 0 }, { x, y: env.h });
+      }
+      return true;
+    }
+    case "timecycles": {
+      if (!b) return true;
+      const wide = Math.abs(b.x - a.x);
+      if (wide < 4) return true;
+      const left = Math.min(a.x, b.x);
+      const first = Math.floor((-wide - left) / wide);
+      for (let k = first; k < first + 300; k++) {
+        const x0 = left + k * wide;
+        if (x0 > env.w) break;
+        if (x0 + wide < 0) continue;
+        curve((t) => ({ x: x0 + wide / 2 - (wide / 2) * Math.cos(Math.PI * t), y: a.y - (wide / 2) * Math.sin(Math.PI * t) }), false, 0, 28);
+      }
+      return true;
+    }
+    case "sineline": {
+      if (!b) return true;
+      const half = b.x - a.x;
+      if (Math.abs(half) < 3) return true;
+      // The first anchor is one extreme of the wave, the second the next opposite extreme.
+      const midY = (a.y + b.y) / 2;
+      const amp = (a.y - b.y) / 2;
+      const steps = Math.min(600, Math.max(60, Math.round(env.w / 3)));
+      curve((t) => {
+        const x = -20 + (env.w + 40) * t;
+        return { x, y: midY + amp * Math.cos((Math.PI * (x - a.x)) / half) };
+      }, false, 0, steps);
+      return true;
+    }
+    case "barspattern": {
+      if (!b) return true;
+      const lo = Math.max(0, Math.round(Math.min(env.pos[0], env.pos[1])));
+      const hi = Math.min(env.candles.length - 1, Math.round(Math.max(env.pos[0], env.pos[1])));
+      // The range being copied.
+      ctx.save();
+      ctx.fillStyle = d.color;
+      ctx.globalAlpha = 0.1;
+      ctx.fillRect(Math.min(a.x, b.x), 0, Math.abs(b.x - a.x), env.h);
+      ctx.restore();
+      dashed(() => {
+        seg({ x: a.x, y: 0 }, { x: a.x, y: env.h });
+        seg({ x: b.x, y: 0 }, { x: b.x, y: env.h });
+      });
+      if (!c || hi < lo) return true;
+      // The copy starts at the third anchor: its first bar opens at that price.
+      const src = env.candles.slice(lo, hi + 1).slice(0, 500);
+      const lift = price(2) - src[0].open;
+      const wide = barWidth();
+      const start = Math.round(env.pos[2]);
+      src.forEach((k, i) => bar(start + i, k.open + lift, k.high + lift, k.low + lift, k.close + lift, wide));
+      const last = src[src.length - 1].close + lift;
+      tag(`${src.length} bars copied · ends ${env.fmt(last)} (${signed(pct(price(2), last))}%)`, c.x, c.y + 16, last >= price(2) ? env.up : env.down);
+      return true;
+    }
+    case "ghostfeed": {
+      if (pts.length < 2) return true;
+      dashed(() => path(pts));
+      const wide = barWidth();
+      let prev = price(0);
+      let n = 0;
+      for (let i = 0; i + 1 < pts.length && n < 600; i++) {
+        const p0 = Math.round(env.pos[i]);
+        const p1 = Math.round(env.pos[i + 1]);
+        const count = Math.abs(p1 - p0);
+        const dir = Math.sign(p1 - p0);
+        if (count === 0) continue;
+        const stepPrice = (price(i + 1) - price(i)) / count;
+        for (let k = 1; k <= count && n < 600; k++, n++) {
+          // Bars that follow the line, with every third one pulling back, so the run reads as price and not a ramp.
+          const wobble = (n % 3 === 2 ? -0.6 : 0.25) * stepPrice;
+          const close = k === count ? price(i + 1) : price(i) + stepPrice * k + wobble;
+          const body = Math.abs(close - prev);
+          const wick = Math.max(body * 0.4, Math.abs(stepPrice) * 0.3);
+          bar(p0 + dir * k, prev, Math.max(prev, close) + wick, Math.min(prev, close) - wick, close, wide);
+          prev = close;
+        }
+      }
       return true;
     }
 

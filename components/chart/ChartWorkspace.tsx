@@ -98,6 +98,7 @@ function placeHint(tool: DrawingType): string {
   if (need === 0) return "click each point; double-click or press Enter to finish.";
   if (need === 1) return tool === "long" || tool === "short" ? "click the entry price; then drag the target and stop." : "click on the chart to place.";
   if (need === 2) return "click the first point, then the second.";
+  if (tool === "barspattern") return "click the first and last bar to copy, then where the copy starts.";
   return `click ${need} points in order.`;
 }
 
