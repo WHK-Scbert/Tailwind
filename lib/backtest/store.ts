@@ -4,7 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "../db";
 import { teamDocs } from "../db/schema";
 import { BadRequestError } from "../errors";
-import { checkStrategy, Strategy, type SavedStrategy } from "./formula";
+import { checkStrategy, parseStrategy, type SavedStrategy } from "./formula";
 
 const KIND = "strategy";
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -19,7 +19,7 @@ export function strategyId(raw: unknown): string {
 export function parseSaved(raw: unknown): SavedStrategy {
   const r = raw as Partial<SavedStrategy> | null;
   if (!r || typeof r !== "object") throw new BadRequestError("Send { strategy }.");
-  const formula = Strategy.safeParse(r.formula);
+  const formula = parseStrategy(r.formula);
   if (!formula.success) throw new BadRequestError("The formula is not in the expected format.");
   const problems = checkStrategy(formula.data);
   if (problems.length) throw new BadRequestError(`The formula cannot be run: ${problems.slice(0, 3).join(" ")}`);
@@ -41,7 +41,8 @@ export async function listStrategies(): Promise<SavedStrategy[]> {
   return rows.flatMap((row) => {
     try {
       const s = JSON.parse(row.docJson) as SavedStrategy;
-      return Strategy.safeParse(s.formula).success ? [s] : [];
+      const formula = parseStrategy(s.formula);
+      return formula.success ? [{ ...s, formula: formula.data }] : [];
     } catch {
       return [];
     }

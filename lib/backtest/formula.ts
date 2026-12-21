@@ -67,6 +67,7 @@ export const Operand = z.object({
   mult: num.describe("Bollinger band width in standard deviations; null for 2."),
   value: num.describe("The number, only when source is number."),
   offset: num.describe("Bars ago: 0 or null is the current bar, 1 the bar before."),
+  pct: num.describe("Shift this value by a percent: 10 means 10% above it, -5 means 5% below. Null for no shift. Use it for rules like volume 10% above its average."),
 });
 export type Operand = z.infer<typeof Operand>;
 
@@ -137,8 +138,24 @@ export function resolved(o: Operand) {
     length3: Math.round(o.length3 ?? d.length3 ?? 0),
     mult: o.mult ?? d.mult ?? 2,
     offset: Math.max(0, Math.round(o.offset ?? 0)),
+    // Strategies saved before this field existed have no pct at all.
+    pct: o.source === "number" ? 0 : (o.pct ?? 0),
   };
 }
+
+/** Strategies saved before a field was added lack it. Fill those in so they still parse. */
+export function fillStrategy(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const s = raw as { entry?: { rules?: unknown }; exit?: { rules?: unknown } };
+  const operand = (o: unknown) => (o && typeof o === "object" ? { pct: null, ...(o as object) } : o);
+  const side = (set: { rules?: unknown } | undefined) =>
+    set && Array.isArray(set.rules)
+      ? { ...set, rules: set.rules.map((r) => (r && typeof r === "object" ? { ...(r as object), left: operand((r as Rule).left), right: operand((r as Rule).right) } : r)) }
+      : set;
+  return { ...s, entry: side(s.entry), exit: side(s.exit) };
+}
+
+export const parseStrategy = (raw: unknown) => Strategy.safeParse(fillStrategy(raw));
 
 const MAX_LEN = 500;
 
@@ -157,6 +174,7 @@ function checkOperand(o: Operand | null, where: string, errors: string[]) {
   if (["cdc_fast", "cdc_slow"].includes(o.source) && r.length2 <= r.length) errors.push(`${where}: the CDC slow length must be longer than the fast one.`);
   if (r.offset > MAX_LEN) errors.push(`${where}: offset is too large.`);
   if (r.mult <= 0 || r.mult > 10) errors.push(`${where}: mult must be between 0 and 10.`);
+  if (!(r.pct > -100 && r.pct <= 1000)) errors.push(`${where}: pct must be between -100 and 1000.`);
 }
 
 function checkRule(rule: Rule, where: string, errors: string[]) {
@@ -201,6 +219,11 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(
 
 export function operandText(o: Operand | null): string {
   if (!o) return "?";
+  const pct = resolved(o).pct;
+  return pct ? `${baseText(o)} ${pct > 0 ? "+" : ""}${fmt(pct)}%` : baseText(o);
+}
+
+function baseText(o: Operand): string {
   const r = resolved(o);
   const ago = r.offset ? ` ${r.offset} bar${r.offset === 1 ? "" : "s"} ago` : "";
   switch (o.source) {

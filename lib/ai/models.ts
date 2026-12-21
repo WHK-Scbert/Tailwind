@@ -87,4 +87,4 @@ export function estimateCostUsd(model: string, u: UsageNumbers, batch = false): 
 }
 
 /** Bump when a prompt changes so input hashes change and stored results are recomputed. */
-export const PROMPT_VERSION = "v3";
+export const PROMPT_VERSION = "v4";

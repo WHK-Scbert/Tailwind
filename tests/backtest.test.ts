@@ -6,7 +6,7 @@ import type { Candle } from "@/lib/chart/types";
 
 const day = (i: number) => new Date(Date.UTC(2024, 0, 1) + i * 86400_000).toISOString().slice(0, 10);
 const bars = (closes: number[]): Candle[] => closes.map((c, i) => ({ date: day(i), open: c, high: c * 1.01, low: c * 0.99, close: c, volume: 1000 }));
-const op = (source: Operand["source"], extra: Partial<Operand> = {}): Operand => ({ source, length: null, length2: null, length3: null, mult: null, value: null, offset: null, ...extra });
+const op = (source: Operand["source"], extra: Partial<Operand> = {}): Operand => ({ source, length: null, length2: null, length3: null, mult: null, value: null, offset: null, pct: null, ...extra });
 const rule = (r: Partial<Rule> & Pick<Rule, "type">): Rule => ({ left: null, op: null, right: null, bars: null, zones: null, ...r });
 const strat = (over: Partial<Strategy> = {}): Strategy => ({
   name: "Test",
@@ -96,5 +96,34 @@ describe("backtest engine", () => {
     expect(r.from).toBe(day(200));
     expect(r.trades[0].entryDate).toBe(day(201));
     expect(r.buyHoldPct).toBeCloseTo((399 / 300 - 1) * 100, 6);
+  });
+});
+
+describe("percent shift on an operand", () => {
+  it("reads as text and is checked", () => {
+    const rule: Rule = { type: "compare", left: op("volume"), op: ">", right: op("volume_sma", { length: 20, pct: 10 }), bars: null, zones: null };
+    expect(ruleText(rule)).toBe("the volume > average volume(20) +10%");
+    expect(ruleText({ ...rule, right: op("sma", { length: 50, pct: -3 }) })).toContain("SMA(50) -3%");
+  });
+
+  it("still reads strategies saved before the field existed", async () => {
+    const { parseStrategy } = await import("@/lib/backtest/formula");
+    const legacy = (source: string, extra = {}) => ({ source, length: null, length2: null, length3: null, mult: null, value: null, offset: null, ...extra });
+    const saved = {
+      name: "Old",
+      summary: "",
+      direction: "long",
+      entry: { match: "all", rules: [{ type: "compare", left: legacy("close"), op: ">", right: legacy("sma", { length: 20 }), bars: null, zones: null }] },
+      exit: { match: "any", rules: [] },
+      stop_loss_pct: 5,
+      take_profit_pct: null,
+      trailing_stop_pct: null,
+      max_bars_held: null,
+      assumptions: [],
+      unsupported: [],
+    };
+    const parsed = parseStrategy(saved);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.entry.rules[0].right?.pct).toBeNull();
   });
 });

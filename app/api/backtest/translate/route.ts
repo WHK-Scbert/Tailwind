@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { BadRequestError, handleError, readJson } from "@/lib/api";
 import { assertBudget } from "@/lib/ai/budget";
-import { Strategy } from "@/lib/backtest/formula";
+import { parseStrategy } from "@/lib/backtest/formula";
 import { LIMITS, translateStrategy, type TranslateInput } from "@/lib/backtest/translate";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
       : [];
     let previous: TranslateInput["previous"] = null;
     if (body.previous) {
-      const p = Strategy.safeParse(body.previous);
+      const p = parseStrategy(body.previous);
       if (!p.success) throw new BadRequestError("The current formula is not in the expected format.");
       previous = p.data;
     }

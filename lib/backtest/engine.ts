@@ -131,8 +131,12 @@ function operandSeries(o: Operand, c: Candle[], cache: Map<string, Series>): Ser
     }
     cache.set(key, base!);
   }
-  if (!r.offset) return base!;
-  return base!.map((_, i) => (i >= r.offset ? base![i - r.offset] : null));
+  if (!r.offset && !r.pct) return base!;
+  const k = 1 + r.pct / 100;
+  return base!.map((_, i) => {
+    const v = i >= r.offset ? base![i - r.offset] : null;
+    return v === null ? null : v * k;
+  });
 }
 
 type Evaluator = (i: number) => boolean;

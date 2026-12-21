@@ -6,9 +6,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { aggregateCandles } from "@/lib/chart/timeframe";
 import { TIMEFRAME_LABEL, TIMEFRAMES, type Candle, type Timeframe } from "@/lib/chart/types";
 import { BacktestError, runBacktest, type BacktestResult } from "@/lib/backtest/engine";
-import { checkStrategy, strategyLines, type SavedStrategy, type Strategy } from "@/lib/backtest/formula";
+import { checkStrategy, type SavedStrategy, type Strategy } from "@/lib/backtest/formula";
 import { api, ErrorState, type ApiErr } from "../States";
 import { Icon, ICON_BTN } from "./icons";
+import { FormulaLine } from "./FormulaLine";
 import { StrategyEditor } from "./StrategyEditor";
 
 export interface TradeMarker {
@@ -407,29 +408,12 @@ function blankBuild(): Build {
   return { id: null, createdAt: null, name: "", description: "", answers: [], questions: null, replies: [], formula: null, editFields: false, change: "" };
 }
 
-function FormulaView({ s }: { s: Strategy }) {
-  const lines = strategyLines(s);
+function FormulaView({ s, onChange }: { s: Strategy; onChange?: (s: Strategy) => void }) {
   return (
     <div className="space-y-2">
       {s.summary ? <p className="text-fg">{s.summary}</p> : <p className="text-fg2">Edited by hand.</p>}
-      <div>
-        <p className="text-[11px] uppercase tracking-wide text-fg2">
-          {s.direction === "long" ? "Buy" : "Sell short"} when {s.entry.rules.length > 1 ? (s.entry.match === "all" ? "all of" : "any of") : ""}
-        </p>
-        <ul className="list-disc pl-4">
-          {lines.entry.map((l, i) => (
-            <li key={i}>{l}</li>
-          ))}
-        </ul>
-      </div>
-      <div>
-        <p className="text-[11px] uppercase tracking-wide text-fg2">Exit on {s.exit.rules.length > 1 ? (s.exit.match === "all" ? "all of the rules, or" : "any of") : ""}</p>
-        <ul className="list-disc pl-4">
-          {lines.exit.map((l, i) => (
-            <li key={i}>{l}</li>
-          ))}
-        </ul>
-      </div>
+      <FormulaLine value={s} onChange={onChange} />
+      {onChange && <p className="text-[11px] text-fg3">Change any number or comparison in the line, then run the backtest to see the difference.</p>}
     </div>
   );
 }
@@ -534,7 +518,14 @@ function BuildView({
       {f && (
         <div className="space-y-3">
           <div className="rounded-lg border border-line p-3 text-xs">
-            <FormulaView s={f} />
+            <FormulaView s={f} onChange={(formula) => set({ formula: { ...formula, summary: "" } })} />
+            {problems.length > 0 && (
+              <ul role="alert" className="mt-2 list-disc pl-4 text-neg">
+                {problems.slice(0, 4).map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            )}
             {f.assumptions.length > 0 && (
               <div className="mt-2">
                 <p className="text-[11px] uppercase tracking-wide text-fg2">Claude assumed</p>
@@ -559,16 +550,16 @@ function BuildView({
 
           <div className="flex gap-1.5">
             <button className="btn h-7 flex-1 justify-center py-0 text-xs" aria-pressed={build.editFields} onClick={() => set({ editFields: !build.editFields })}>
-              {build.editFields ? "Done editing fields" : "Edit the rules"}
+              {build.editFields ? "Hide the rule builder" : "Add, remove or rebuild rules"}
             </button>
           </div>
           {build.editFields && <StrategyEditor value={f} onChange={(formula) => set({ formula: { ...formula, summary: "" } })} />}
 
           <div className="space-y-1.5">
             <label className="block text-xs text-fg2" htmlFor="bt-change">
-              Or change it in words
+              Or tell Claude what to change
             </label>
-            <textarea id="bt-change" className="input w-full text-sm" rows={2} placeholder="e.g. add a 5% stop loss, and only buy when RSI is under 60" value={build.change} onChange={(e) => set({ change: e.target.value })} />
+            <textarea id="bt-change" className="input w-full text-sm" rows={2} placeholder="e.g. make RSI 60, add a 5% stop loss, require volume 10% above average" value={build.change} onChange={(e) => set({ change: e.target.value })} />
             <button
               className="btn h-7 w-full justify-center py-0 text-xs"
               disabled={busy || !build.change.trim()}

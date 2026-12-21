@@ -63,7 +63,7 @@ const FIELDS: Record<Source, ("length" | "length2" | "length3" | "mult")[]> = {
 const FIELD_LABEL = { length: "Length", length2: "Slow", length3: "Signal", mult: "× SD" };
 const DEFAULT_LENGTH: Partial<Record<Source, number>> = { sma: 20, ema: 20, highest_high: 20, lowest_low: 20, change_pct: 10 };
 
-export const blankOperand = (source: Source = "close"): Operand => ({ source, length: DEFAULT_LENGTH[source] ?? null, length2: null, length3: null, mult: null, value: source === "number" ? 0 : null, offset: null });
+export const blankOperand = (source: Source = "close"): Operand => ({ source, length: DEFAULT_LENGTH[source] ?? null, length2: null, length3: null, mult: null, value: source === "number" ? 0 : null, offset: null, pct: null });
 export const blankRule = (): Rule => ({ type: "compare", left: blankOperand("close"), op: ">", right: blankOperand("sma"), bars: null, zones: null });
 
 const numOrNull = (v: string) => (v.trim() === "" || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -100,6 +100,10 @@ function OperandEditor({ o, onChange, label }: { o: Operand; onChange: (o: Opera
           <label className="flex items-center gap-1 text-[11px] text-fg2" title="Bars ago: 0 is this bar">
             ago
             <input type="number" min={0} className={`${INPUT} w-12`} aria-label={`${label} bars ago`} value={o.offset ?? ""} placeholder="0" onChange={(e) => onChange({ ...o, offset: numOrNull(e.target.value) })} />
+          </label>
+          <label className="flex items-center gap-1 text-[11px] text-fg2" title="Shift this value by a percent: 10 is 10% above it, -5 is 5% below">
+            ±%
+            <input type="number" step="any" className={`${INPUT} w-14`} aria-label={`${label} percent shift`} value={o.pct ?? ""} placeholder="0" onChange={(e) => onChange({ ...o, pct: numOrNull(e.target.value) })} />
           </label>
         </>
       )}
