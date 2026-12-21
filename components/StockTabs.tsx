@@ -58,7 +58,7 @@ export function StockTabs({ panels, counts }: { panels: Record<TabName, React.Re
                 {ICONS[t]}
               </svg>
               {t}
-              {counts?.[t] !== undefined && <span className="num rounded-md bg-white/10 px-1.5 text-[11px] text-fg2">{counts[t]}</span>}
+              {counts?.[t] !== undefined && <span className="num rounded-md bg-fg/10 px-1.5 text-[11px] text-fg2">{counts[t]}</span>}
             </button>
           ))}
         </div>

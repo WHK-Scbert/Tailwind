@@ -22,7 +22,7 @@ export function NewsList({ items }: { items: N[] }) {
         const tone = n.sentiment ? TONE[n.sentiment] : undefined;
         return (
           <li key={n.id} className="relative p-5 pl-6">
-            <span aria-hidden className="absolute bottom-5 left-0 top-5 w-[3px] rounded-r-full" style={{ background: tone ?? "rgba(255,255,255,0.1)" }} />
+            <span aria-hidden className="absolute bottom-5 left-0 top-5 w-[3px] rounded-r-full" style={{ background: tone ?? "rgb(var(--ink) / 0.1)" }} />
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg3">
               <span className="font-medium text-fg2">{n.source}</span>
               <span aria-hidden>·</span>

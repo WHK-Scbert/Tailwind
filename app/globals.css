@@ -7,8 +7,8 @@
   --surface: #0c1017;
   --surface-raised: #141a24;
   --border: #1f2733;
-  --hairline: rgba(255, 255, 255, 0.075);
-  --hairline-strong: rgba(255, 255, 255, 0.14);
+  --hairline: rgb(var(--ink) / 0.075);
+  --hairline-strong: rgb(var(--ink) / 0.14);
   --text: #eef2f7;
   --text-2: #8f9bad;
   --text-3: #5d6878;
@@ -23,7 +23,48 @@
   --neutral: #64748b;
   --warn: #fbbf24;
   --radius-card: 16px;
+  /* Overlay colours as "r g b", used as rgb(var(--ink) / alpha): white on dark, slate on light. */
+  --ink: 255 255 255;
+  --shade: 0 0 0;
+  --shade-k: 1;
+  --glow: 142 162 255;
+  --field: rgb(var(--shade) / calc(0.32 * var(--shade-k)));
+  --accent-hi: #a9b8ff;
+  --accent-hover: #bcc8ff;
+  --on-accent: #0a0f24;
   color-scheme: dark;
+}
+
+/* Light theme: the same tokens with other values. Set by components/ThemeToggle.tsx. */
+:root[data-theme="light"] {
+  --bg: #f3f5f9;
+  --surface: #ffffff;
+  --surface-raised: #eef1f6;
+  --border: #d3dae5;
+  --hairline: rgba(15, 23, 42, 0.1);
+  --hairline-strong: rgba(15, 23, 42, 0.2);
+  --text: #0f172a;
+  --text-2: #4b5768;
+  --text-3: #7b8696;
+  --accent: #4353d0;
+  --accent-2: #0d9488;
+  --pos-strong: #047857;
+  --pos-mid: #059669;
+  --pos-pale: #10b981;
+  --neg-strong: #be123c;
+  --neg-mid: #e11d48;
+  --neg-pale: #f43f5e;
+  --neutral: #64748b;
+  --warn: #b45309;
+  --ink: 15 23 42;
+  --shade: 15 23 42;
+  --shade-k: 0.22;
+  --glow: 67 83 208;
+  --field: #ffffff;
+  --accent-hi: #5a6be0;
+  --accent-hover: #6d7df0;
+  --on-accent: #ffffff;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -81,14 +122,14 @@ body::before {
 }
 body::after {
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+    linear-gradient(rgb(var(--ink) / 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--ink) / 0.028) 1px, transparent 1px);
   background-size: 56px 56px;
   mask-image: linear-gradient(180deg, #000 0%, transparent 62%);
 }
 
 ::selection {
-  background: rgba(142, 162, 255, 0.35);
+  background: rgb(var(--glow) / 0.35);
 }
 
 /* All numbers in mono with tabular figures. */
@@ -116,12 +157,12 @@ a {
 /* ---------- Surfaces ---------- */
 
 .card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%), var(--surface);
+  background: linear-gradient(180deg, rgb(var(--ink) / 0.05) 0%, rgb(var(--ink) / 0.02) 100%), var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 18px 40px -28px rgba(0, 0, 0, 0.9);
+    inset 0 1px 0 rgb(var(--ink) / 0.05),
+    0 18px 40px -28px rgb(var(--shade) / calc(0.9 * var(--shade-k)));
 }
 
 .card-hover {
@@ -135,8 +176,8 @@ a {
   border-color: var(--hairline-strong);
   transform: translateY(-2px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 26px 50px -26px rgba(0, 0, 0, 0.95);
+    inset 0 1px 0 rgb(var(--ink) / 0.07),
+    0 26px 50px -26px rgb(var(--shade) / calc(0.95 * var(--shade-k)));
 }
 
 /* Small uppercase label above a section or a figure. */
@@ -155,7 +196,7 @@ h2.uppercase.tracking-widest {
 }
 
 .brand-text {
-  background: linear-gradient(100deg, #b7c2ff 0%, var(--accent) 38%, var(--accent-2) 100%);
+  background: linear-gradient(100deg, var(--accent-hi) 0%, var(--accent) 38%, var(--accent-2) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -167,7 +208,7 @@ h2.uppercase.tracking-widest {
 }
 
 .skeleton {
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0.03) 100%);
+  background: linear-gradient(90deg, rgb(var(--ink) / 0.03) 0%, rgb(var(--ink) / 0.08) 50%, rgb(var(--ink) / 0.03) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
   border-radius: 10px;
@@ -238,7 +279,7 @@ h2.uppercase.tracking-widest {
   padding: 7px 14px;
   border-radius: 10px;
   border: 1px solid var(--hairline-strong);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--ink) / 0.05);
   color: var(--text);
   font-size: 0.875rem;
   font-weight: 500;
@@ -250,8 +291,8 @@ h2.uppercase.tracking-widest {
     color 0.15s ease;
 }
 .btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.24);
+  background: rgb(var(--ink) / 0.1);
+  border-color: rgb(var(--ink) / 0.24);
 }
 /* A toggle or one choice of several (period, timeframe, show on chart): the active one is tinted with the accent. */
 .btn[aria-pressed="true"],
@@ -259,23 +300,23 @@ h2.uppercase.tracking-widest {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
   color: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgb(var(--ink) / 0.08);
 }
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 .btn-primary {
-  background: linear-gradient(180deg, #a9b8ff 0%, var(--accent) 100%);
+  background: linear-gradient(180deg, var(--accent-hi) 0%, var(--accent) 100%);
   border-color: transparent;
-  color: #0a0f24;
+  color: var(--on-accent);
   font-weight: 600;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 8px 24px -10px rgba(142, 162, 255, 0.75);
+    0 8px 24px -10px rgb(var(--glow) / 0.75);
 }
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #bcc8ff 0%, #9db0ff 100%);
+  background: linear-gradient(180deg, var(--accent-hover) 0%, var(--accent-hi) 100%);
   border-color: transparent;
 }
 .btn-ghost {
@@ -293,7 +334,7 @@ h2.uppercase.tracking-widest {
 }
 
 .input {
-  background: rgba(0, 0, 0, 0.32);
+  background: var(--field);
   border: 1px solid var(--hairline-strong);
   border-radius: 10px;
   padding: 7px 11px;
@@ -306,12 +347,12 @@ h2.uppercase.tracking-widest {
   color: var(--text-3);
 }
 .input:hover:not(:disabled) {
-  border-color: rgba(255, 255, 255, 0.24);
+  border-color: rgb(var(--ink) / 0.24);
 }
 .input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(142, 162, 255, 0.2);
+  box-shadow: 0 0 0 3px rgb(var(--glow) / 0.2);
 }
 select.input {
   cursor: pointer;
@@ -328,7 +369,7 @@ input[type="radio"] {
   padding: 3px;
   border-radius: 12px;
   border: 1px solid var(--hairline);
-  background: rgba(0, 0, 0, 0.3);
+  background: rgb(var(--shade) / calc(0.3 * var(--shade-k)));
 }
 .seg > button {
   padding: 5px 12px;
@@ -347,9 +388,9 @@ input[type="radio"] {
 }
 .seg > button[aria-selected="true"],
 .seg > button[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgb(var(--ink) / 0.1);
   color: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgb(var(--ink) / 0.08);
 }
 
 /* Small rounded label. Set --tone to tint it. */
@@ -363,8 +404,8 @@ input[type="radio"] {
   font-weight: 500;
   line-height: 1.125rem;
   color: var(--tone, var(--text-2));
-  background: color-mix(in srgb, var(--tone, #fff) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--tone, #fff) 22%, transparent);
+  background: color-mix(in srgb, var(--tone, rgb(var(--ink))) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone, rgb(var(--ink))) 22%, transparent);
   white-space: nowrap;
 }
 
@@ -395,12 +436,12 @@ input[type="radio"] {
   padding-right: 0;
 }
 .table tbody tr:hover > * {
-  background: rgba(255, 255, 255, 0.018);
+  background: rgb(var(--ink) / 0.018);
 }
 
 dialog.card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)), var(--surface);
-  box-shadow: 0 40px 120px -20px rgba(0, 0, 0, 0.9);
+  background: linear-gradient(180deg, rgb(var(--ink) / 0.06), rgb(var(--ink) / 0.02)), var(--surface);
+  box-shadow: 0 40px 120px -20px rgb(var(--shade) / calc(0.9 * var(--shade-k)));
 }
 dialog::backdrop {
   backdrop-filter: blur(6px);

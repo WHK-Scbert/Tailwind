@@ -150,7 +150,7 @@ export function HoldingsView({ claudeConfigured }: { claudeConfigured: boolean }
       {data.sectors.length > 0 && (
         <section className="card p-5" aria-label="Sector mix">
           <h2 className="eyebrow">Sector mix</h2>
-          <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-white/10" role="img" aria-label={data.sectors.map((s) => `${s.sector} ${s.weightPct.toFixed(0)}%`).join(", ")}>
+          <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-fg/10" role="img" aria-label={data.sectors.map((s) => `${s.sector} ${s.weightPct.toFixed(0)}%`).join(", ")}>
             {data.sectors.map((s, i) => (
               <span key={s.sector} style={{ width: `${s.weightPct}%`, background: SECTOR_COLORS[i % SECTOR_COLORS.length] }} title={`${s.sector}: ${s.weightPct.toFixed(1)}%`} />
             ))}
@@ -199,7 +199,7 @@ export function HoldingsView({ claudeConfigured }: { claudeConfigured: boolean }
             {data.review && <p className="mt-1 text-xs text-fg3">Written {data.review.runAt.slice(0, 10)} · {data.review.model}</p>}
           </div>
           {claudeConfigured && (
-            <button className={rv ? "btn" : "btn btn-primary"} style={rv ? undefined : { color: "#0a0f24" }} disabled={reviewing || !t.positions} onClick={() => review()}>
+            <button className={rv ? "btn" : "btn btn-primary"} style={rv ? undefined : { color: "var(--on-accent)" }} disabled={reviewing || !t.positions} onClick={() => review()}>
               {reviewing ? "Reviewing…" : rv ? "Review again" : "Review my portfolio"}
             </button>
           )}

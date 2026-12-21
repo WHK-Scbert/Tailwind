@@ -72,7 +72,7 @@ export default async function RadarPage() {
                           <td>
                             <div className="flex items-center gap-2" title={`Low ${priceText(t.low52w)}, high ${priceText(t.high52w)}`}>
                               <span className="num text-[11px] text-fg3">{priceText(t.low52w)}</span>
-                              <span className="relative h-1.5 min-w-12 flex-1 rounded-full bg-white/10">
+                              <span className="relative h-1.5 min-w-12 flex-1 rounded-full bg-fg/10">
                                 <span className="absolute top-1/2 h-3 w-1 -translate-x-1/2 -translate-y-1/2 rounded-sm" style={{ left: `${Math.min(100, Math.max(0, t.rangePos))}%`, background: "var(--accent)" }} />
                               </span>
                               <span className="num text-[11px] text-fg3">{priceText(t.high52w)}</span>

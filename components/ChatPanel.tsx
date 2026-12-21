@@ -174,7 +174,7 @@ export function ChatPanel({ ticker, claudeConfigured }: { ticker: string; claude
 
 function Spark() {
   return (
-    <span aria-hidden className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" style={{ background: "linear-gradient(135deg, rgba(142,162,255,0.3), rgba(94,234,212,0.2))", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.14)" }}>
+    <span aria-hidden className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" style={{ background: "linear-gradient(135deg, rgb(var(--glow) / 0.3), rgba(94,234,212,0.2))", boxShadow: "inset 0 0 0 1px rgb(var(--ink) / 0.14)" }}>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--text)">
         <path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z" />
       </svg>

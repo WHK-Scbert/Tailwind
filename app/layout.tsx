@@ -6,6 +6,7 @@ import "@fontsource/instrument-serif/400.css";
 import "@fontsource/instrument-serif/400-italic.css";
 import "./globals.css";
 import { MarketStatus, NavLinks } from "@/components/Nav";
+import { THEME_SCRIPT, ThemeToggle } from "@/components/ThemeToggle";
 
 export const metadata: Metadata = {
   title: "Tailwind",
@@ -24,7 +25,7 @@ function Logo() {
           <stop offset="1" stopColor="#c7d0ff" />
         </linearGradient>
       </defs>
-      <rect x="0.5" y="0.5" width="27" height="27" rx="8" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.14)" />
+      <rect x="0.5" y="0.5" width="27" height="27" rx="8" fill="rgb(var(--ink) / 0.05)" stroke="rgb(var(--ink) / 0.14)" />
       <g fill="none" stroke="url(#logo-g)" strokeLinecap="round" strokeLinejoin="round">
         <path d="M5 10h8.5M5 14.5h6.5M5 19h4" strokeWidth="2" opacity="0.8" />
         <path d="M11.5 21.5 22.5 9.5M16.5 9.5h6v6" strokeWidth="2.3" />
@@ -35,7 +36,11 @@ function Logo() {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Sets the saved theme before the first paint, so a light page does not flash dark. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="flex min-h-screen flex-col">
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 btn">
           Skip to content
@@ -51,6 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <div className="flex min-w-0 items-center gap-3">
               <MarketStatus />
               <NavLinks />
+              <ThemeToggle />
             </div>
           </nav>
         </header>

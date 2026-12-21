@@ -24,7 +24,7 @@ export function NavLinks() {
             key={l.href}
             href={l.href}
             aria-current={on ? "page" : undefined}
-            className={`whitespace-nowrap rounded-full px-2.5 py-1.5 font-medium sm:px-3 transition-colors ${on ? "bg-white/10 text-fg" : "text-fg2 hover:text-fg"}`}
+            className={`whitespace-nowrap rounded-full px-2.5 py-1.5 font-medium sm:px-3 transition-colors ${on ? "bg-fg/10 text-fg" : "text-fg2 hover:text-fg"}`}
             style={{ color: on ? "var(--text)" : "var(--text-2)" }}
           >
             {l.label}

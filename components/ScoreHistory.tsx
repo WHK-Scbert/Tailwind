@@ -9,7 +9,7 @@ export function ScoreHistory({ points }: { points: { runAt: string; outlook: num
   const d = points.map((p, i) => `${i ? "L" : "M"}${x(p.runAt).toFixed(1)},${y(p.outlook).toFixed(1)}`).join(" ");
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none" role="img" aria-label={`Outlook score history, ${points.length} runs, latest ${points[points.length - 1].outlook}`}>
-      <line x1={0} x2={W} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,0.14)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
+      <line x1={0} x2={W} y1={H / 2} y2={H / 2} stroke="rgb(var(--ink) / 0.14)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
       <path d={d} fill="none" stroke="var(--accent)" strokeWidth={1.75} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );

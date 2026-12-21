@@ -59,7 +59,7 @@ export function EarningsCallPanel({ ticker, claudeConfigured }: { ticker: string
           )}
         </div>
         {claudeConfigured && call !== undefined && (
-          <button className={call ? "btn" : "btn btn-primary"} style={call ? undefined : { color: "#0a0f24" }} disabled={busy} onClick={() => run()}>
+          <button className={call ? "btn" : "btn btn-primary"} style={call ? undefined : { color: "var(--on-accent)" }} disabled={busy} onClick={() => run()}>
             {busy ? "Researching…" : call ? "Refresh" : "Summarise the latest call"}
           </button>
         )}

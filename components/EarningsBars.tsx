@@ -28,7 +28,7 @@ export function EarningsBars({ quarters }: { quarters: Q[] }) {
         {quarters.map((q, i) => {
           const x = i * W + 44;
           const bars: [number | null, string][] = [
-            [q.epsEstimate, "rgba(255,255,255,0.22)"],
+            [q.epsEstimate, "rgb(var(--ink) / 0.22)"],
             [q.epsActual, q.epsActual !== null && q.epsEstimate !== null && q.epsActual >= q.epsEstimate ? "var(--pos-mid)" : "var(--neg-mid)"],
           ];
           return (
@@ -44,11 +44,11 @@ export function EarningsBars({ quarters }: { quarters: Q[] }) {
             </g>
           );
         })}
-        <line x1={0} x2={quarters.length * W} y1={zero} y2={zero} stroke="rgba(255,255,255,0.14)" />
+        <line x1={0} x2={quarters.length * W} y1={zero} y2={zero} stroke="rgb(var(--ink) / 0.14)" />
       </svg>
       <p className="mt-1 flex gap-4 text-xs text-fg2">
         <span>
-          <span className="mr-1.5 inline-block h-2 w-2 rounded-sm" style={{ background: "rgba(255,255,255,0.22)" }} aria-hidden />
+          <span className="mr-1.5 inline-block h-2 w-2 rounded-sm" style={{ background: "rgb(var(--ink) / 0.22)" }} aria-hidden />
           Estimate
         </span>
         <span>

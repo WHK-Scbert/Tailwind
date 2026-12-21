@@ -45,7 +45,7 @@ export function HomeHero({
 
   return (
     <section className="card rise relative overflow-hidden" aria-labelledby="brief-h">
-      <div aria-hidden className="pointer-events-none absolute -right-24 -top-32 h-80 w-80 rounded-full opacity-60 blur-3xl" style={{ background: "radial-gradient(closest-side, rgba(142,162,255,0.28), transparent)" }} />
+      <div aria-hidden className="pointer-events-none absolute -right-24 -top-32 h-80 w-80 rounded-full opacity-60 blur-3xl" style={{ background: "radial-gradient(closest-side, rgb(var(--glow) / 0.28), transparent)" }} />
       <div className="relative grid gap-8 p-6 sm:p-8 lg:grid-cols-[1fr_auto] lg:items-center">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

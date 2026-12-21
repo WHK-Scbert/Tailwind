@@ -7,7 +7,7 @@ export function ScoreBar({ score, className = "" }: { score: number; className?:
   const w = (Math.min(5, Math.abs(score)) / 5) * 50;
   return (
     <span aria-hidden className={`relative block h-1.5 overflow-hidden rounded-full bg-white/[0.07] ${className}`}>
-      <span className="absolute inset-y-0 left-1/2 w-px bg-white/25" />
+      <span className="absolute inset-y-0 left-1/2 w-px bg-fg/25" />
       {score !== 0 && (
         <span
           className="absolute inset-y-0 rounded-full"
@@ -62,12 +62,12 @@ export function ScoreDial({ value, kind, display, caption, size = 180 }: { value
     <div className="shrink-0 text-center" style={{ width: size }} role="img" aria-label={`${kind} ${text}, ${label}`} title={`${kind} ${text}, ${label}`}>
       <div className="relative">
         <svg viewBox={`0 0 ${W} 108`} width="100%" aria-hidden className="block">
-          <path d={arc(cx, cy, r, 180, 0)} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={10} strokeLinecap="round" />
+          <path d={arc(cx, cy, r, 180, 0)} fill="none" stroke="rgb(var(--ink) / 0.08)" strokeWidth={10} strokeLinecap="round" />
           {[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map((t) => {
             const a = 90 - (t / 5) * 90;
             const [x0, y0] = polar(cx, cy, r + 9, a);
             const [x1, y1] = polar(cx, cy, r + (t === 0 ? 15 : 12), a);
-            return <line key={t} x1={x0} y1={y0} x2={x1} y2={y1} stroke="rgba(255,255,255,0.25)" strokeWidth={t === 0 ? 1.5 : 1} />;
+            return <line key={t} x1={x0} y1={y0} x2={x1} y2={y1} stroke="rgb(var(--ink) / 0.25)" strokeWidth={t === 0 ? 1.5 : 1} />;
           })}
           {Math.abs(v) > 0.02 && <path d={arc(cx, cy, r, 90, angle)} fill="none" stroke={hue} strokeWidth={10} strokeLinecap="round" style={{ filter: `drop-shadow(0 0 6px ${hue})` }} />}
           <circle cx={nx} cy={ny} r={7} fill="var(--bg)" stroke={hue} strokeWidth={3} />

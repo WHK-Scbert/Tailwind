@@ -109,7 +109,7 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
             <ScoreHistory points={history} />
           </div>
           <div className="flex flex-wrap items-start gap-2 lg:flex-col lg:items-stretch">
-            <Link href={`/team?ticker=${encodeURIComponent(stock.ticker)}`} className="btn btn-primary" style={{ color: "#0a0f24" }}>
+            <Link href={`/team?ticker=${encodeURIComponent(stock.ticker)}`} className="btn btn-primary" style={{ color: "var(--on-accent)" }}>
               Run agent team on {stock.ticker}
             </Link>
             <RemoveStockButton ticker={stock.ticker} />

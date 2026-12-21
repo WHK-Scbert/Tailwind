@@ -66,7 +66,7 @@ export function AlertsPanel({ initial, tickers }: { initial: AlertView[]; ticker
           <span className="text-xs text-fg2">Note (optional)</span>
           <input className="input mt-1 block w-full" maxLength={140} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why this level matters" />
         </label>
-        <button className="btn btn-primary" style={{ color: "#0a0f24" }} disabled={busy || !(target > 0)}>
+        <button className="btn btn-primary" style={{ color: "var(--on-accent)" }} disabled={busy || !(target > 0)}>
           {busy ? "Adding…" : "Add alert"}
         </button>
         {price !== "" && target > 0 && direction === "auto" && (

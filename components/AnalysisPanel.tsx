@@ -103,7 +103,7 @@ export function AnalysisPanel({ ticker, initial, claudeConfigured }: { ticker: s
       {view && (
         <div className="grid gap-4 lg:grid-cols-2" aria-live={running ? "polite" : undefined}>
           <section className="card relative overflow-hidden p-6 sm:p-8 lg:col-span-2">
-            <div aria-hidden className="pointer-events-none absolute -left-24 -top-32 h-72 w-72 rounded-full blur-3xl" style={{ background: "radial-gradient(closest-side, rgba(142,162,255,0.2), transparent)" }} />
+            <div aria-hidden className="pointer-events-none absolute -left-24 -top-32 h-72 w-72 rounded-full blur-3xl" style={{ background: "radial-gradient(closest-side, rgb(var(--glow) / 0.2), transparent)" }} />
             <h3 className="eyebrow relative">Thesis today</h3>
             <p className="serif relative mt-3 max-w-4xl text-2xl leading-snug sm:text-[1.75rem]">{view.thesis_today}</p>
           </section>

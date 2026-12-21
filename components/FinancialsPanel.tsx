@@ -54,7 +54,7 @@ function Bars({ labels, series, format, title }: { labels: string[]; series: Ser
         ))}
       </p>
       <svg viewBox={`0 0 ${W} ${H + 20}`} width="100%" role="img" aria-label={`${title}, ${labels[0]} to ${labels[n - 1]}`} onMouseLeave={() => setHover(null)}>
-        <line x1={0} x2={W} y1={zero} y2={zero} stroke="rgba(255,255,255,0.16)" />
+        <line x1={0} x2={W} y1={zero} y2={zero} stroke="rgb(var(--ink) / 0.16)" />
         {labels.map((label, i) => {
           const x0 = i * slot + (slot - group) / 2;
           return (
@@ -204,7 +204,7 @@ export function FinancialsPanel({ ticker }: { ticker: string }) {
             title="Margins"
             labels={labels}
             series={[
-              { name: "Gross", color: "rgba(255,255,255,0.3)", values: margin("grossProfit") },
+              { name: "Gross", color: "rgb(var(--ink) / 0.3)", values: margin("grossProfit") },
               { name: "Operating", color: "var(--accent)", values: margin("operatingIncome") },
               { name: "Net", color: "var(--accent-2)", values: margin("netIncome") },
             ]}
@@ -212,7 +212,7 @@ export function FinancialsPanel({ ticker }: { ticker: string }) {
           />
         </Card>
         <Card title="Shares outstanding, diluted" stat={growth("shares")} note="Falling means buybacks; rising means dilution.">
-          <Bars title="Shares outstanding" labels={labels} series={one("shares", "Shares", "rgba(255,255,255,0.4)")} format={(v) => fmt(v, "count", cur)} />
+          <Bars title="Shares outstanding" labels={labels} series={one("shares", "Shares", "rgb(var(--ink) / 0.4)")} format={(v) => fmt(v, "count", cur)} />
         </Card>
         <Card title="Cash and debt">
           <Bars
