@@ -6,8 +6,8 @@ import { useSyncExternalStore } from "react";
 export type Theme = "dark" | "light";
 const KEY = "tailwind-theme";
 
-/** Runs in <head> before the page paints. Dark is the default. */
-export const THEME_SCRIPT = `try{if(localStorage.getItem(${JSON.stringify(KEY)})==="light")document.documentElement.dataset.theme="light"}catch(e){}`;
+/** Runs in <head> before the page paints. Light is the default; dark is used only when it was chosen. */
+export const THEME_SCRIPT = `try{if(localStorage.getItem(${JSON.stringify(KEY)})!=="dark")document.documentElement.dataset.theme="light"}catch(e){document.documentElement.dataset.theme="light"}`;
 
 const read = (): Theme => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
@@ -19,7 +19,7 @@ function subscribe(onChange: () => void) {
 
 /** The theme in use. Components that paint a canvas read colours again when it changes. */
 export function useTheme(): Theme {
-  return useSyncExternalStore(subscribe, read, () => "dark");
+  return useSyncExternalStore(subscribe, read, () => "light");
 }
 
 export function ThemeToggle() {

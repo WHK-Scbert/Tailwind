@@ -1,7 +1,59 @@
-// The public front page, shown to visitors who are not signed in. Static: no database, provider or Claude calls.
-// Every product specimen on it is a drawing with invented companies and numbers, and says so.
+// The public front page, shown to visitors who are not signed in. The chart and the headlines come from
+// the database (lib/landing.ts): no provider or Claude calls. Every product specimen further down is a
+// drawing with invented companies and numbers, and says so.
 import Link from "next/link";
+import type { LandingData, LandingNews } from "@/lib/landing";
 import { PUBLIC_PLANS } from "@/lib/plans";
+import { LandingChart } from "./LandingChart";
+
+function ago(iso: string, now: number): string {
+  const min = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  if (!Number.isFinite(min)) return "";
+  if (min < 60) return `${Math.max(1, min)} min ago`;
+  if (min < 48 * 60) return `${Math.round(min / 60)} h ago`;
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+function News({ items, now }: { items: LandingNews[]; now: number }) {
+  return (
+    <section aria-labelledby="news-h" className="pt-20">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 pb-5">
+        <h2 id="news-h" className="display text-2xl sm:text-3xl">
+          Latest headlines
+        </h2>
+        <p className="text-sm text-fg2">On the stocks charted above, from the publishers named.</p>
+      </div>
+      <div className="news-grid">
+        {items.map((n) => {
+          const body = (
+            <>
+            <p className="num flex flex-wrap items-center gap-x-2 text-[11px] text-fg3">
+              {n.ticker && (
+                <span className="font-semibold" style={{ color: "var(--accent)" }}>
+                  {n.ticker}
+                </span>
+              )}
+              {n.source && <span>{n.source}</span>}
+              <span>{ago(n.publishedAt, now)}</span>
+            </p>
+            <h3 className="news-head mt-1.5 text-[15px] font-semibold leading-snug">{n.headline}</h3>
+            {n.summary && <p className="mt-1.5 line-clamp-2 text-sm text-fg2">{n.summary}</p>}
+            </>
+          );
+          return n.url ? (
+            <a key={n.id} href={n.url} target="_blank" rel="noopener noreferrer nofollow" className="news-item news-link" style={{ color: "var(--text)" }}>
+              {body}
+            </a>
+          ) : (
+            <div key={n.id} className="news-item">
+              {body}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 /** One stock's reading, the way the product shows it: each force scored from −5 (headwind) to +5 (tailwind). */
 const FACTORS: { name: string; score: number; why: string }[] = [
@@ -101,7 +153,7 @@ function Tool({ title, body, children }: { title: string; body: string; children
 
 const yes = (v: boolean) => (v ? "Included" : "Not included");
 
-export function Landing() {
+export function Landing({ data, now }: { data: LandingData; now: number }) {
   const rows: { label: string; cells: string[] }[] = [
     { label: "Price", cells: PUBLIC_PLANS.map((p) => (p.priceUsd ? `$${p.priceUsd} a month` : "Free")) },
     { label: "Stocks you can follow", cells: PUBLIC_PLANS.map((p) => String(p.stocks)) },
@@ -115,24 +167,33 @@ export function Landing() {
 
   return (
     <div className="landing">
-      <section className="pb-14 pt-8 sm:pt-14">
-        <h1 className="display max-w-5xl text-[2.6rem] leading-[1.02] sm:text-6xl lg:text-7xl">
-          Every stock has something <span className="hl">pushing it</span> and something in its way.
-        </h1>
-        <div className="mt-7 flex flex-wrap items-end justify-between gap-6">
-          <p className="max-w-xl text-lg text-fg2">
-            Tailwind names those forces for each stock you follow, scores every one from −5 to +5, and shows the reasoning. You see why the outlook is what it is, and what
-            would change it.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <Link href="/signup" className="btn btn-primary !px-5 !py-2.5">
-              Create a free account
-            </Link>
-            <Link href="/login" className="btn !px-5 !py-2.5" style={{ color: "var(--text)" }}>
-              Sign in
-            </Link>
-          </div>
+      <section className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5 pb-6 pt-2 sm:pt-6">
+        <div>
+          <h1 className="display max-w-3xl text-[2rem] leading-[1.05] sm:text-5xl">Chart any stock. Then see what is moving it.</h1>
+          <p className="mt-3 max-w-2xl text-fg2 sm:text-lg">A full charting workspace, free to use, with research that explains the move.</p>
         </div>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/signup" className="btn btn-primary !px-5 !py-2.5">
+            Create a free account
+          </Link>
+          <Link href="/login" className="btn !px-5 !py-2.5" style={{ color: "var(--text)" }}>
+            Sign in
+          </Link>
+        </div>
+      </section>
+
+      <LandingChart symbols={data.symbols} />
+
+      {data.news.length > 0 && <News items={data.news} now={now} />}
+
+      <section aria-labelledby="why-h" className="pb-10 pt-24">
+        <h2 id="why-h" className="display max-w-4xl text-3xl leading-[1.05] sm:text-5xl">
+          Every stock has something <span className="hl">pushing it</span> and something in its way.
+        </h2>
+        <p className="mt-5 max-w-xl text-lg text-fg2">
+          Tailwind names those forces for each stock you follow, scores every one from −5 to +5, and shows the reasoning. You see why the outlook is what it is, and what would
+          change it.
+        </p>
       </section>
 
       <Gauge />
@@ -232,7 +293,7 @@ export function Landing() {
         <dl className="grid gap-x-14 gap-y-8 border-t pt-12 sm:grid-cols-3" style={{ borderColor: "var(--border)" }}>
           <div>
             <dt className="font-semibold">Charts</dt>
-            <dd className="mt-1.5 text-sm text-fg2">70 drawing tools and 30 indicators. Describe an indicator in words, Python or R and it is written for you.</dd>
+            <dd className="mt-1.5 text-sm text-fg2">Any stock, with 70 drawing tools and 30 indicators. Describe an indicator in words, Python or R and it is written for you.</dd>
           </div>
           <div>
             <dt className="font-semibold">Financials and valuation</dt>

@@ -10,6 +10,8 @@ The design spec is the source of truth for behaviour. README.md lists where the 
 ## Rules
 - API keys come only from `.env.local` and are read only on the server. Never import `lib/ai/*`, `lib/data/*` or `lib/db/*` from a client component.
 - The landing page must render from the database only. It must make no outbound calls to a data provider or to Claude.
+- The public front page (`components/Landing.tsx`, data from `lib/landing.ts`) shows stored prices and headlines of the first stocks in the database to visitors who are not signed in. It must never show anything tied to an account.
+- Light is the default theme. Dark applies only when the visitor chose it (`components/ThemeToggle.tsx`).
 - Every scoring job goes through `runStructured` in `lib/ai/client.ts`, which handles usage logging, Zod validation, the semantic check and a single retry. If a job fails, the previous result stays on screen and gets a stale tag. Never show unvalidated output.
 - Two features stream free text instead: the stock chat and agent teams (`lib/team/engine.ts`). Both must still check the budget (`assertBudget`), log usage (`logUsage`) and handle `stop_reason: "refusal"`. The lead agent's plan and review are structured and validated with Zod.
 - The browser drives an agent team run, one request per step, so each fits Vercel's function time limit. Teams and finished runs are saved through `/api/team/store` (`lib/team/store.ts`, table `team_docs`), with a copy in localStorage. `lib/team/types.ts` is shared with client components, so it must not import server code.
