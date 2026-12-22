@@ -677,3 +677,29 @@ details[open] > summary::before {
     display: none;
   }
 }
+/* A marker-pen stroke drawn across a phrase in the headline, once, on load. */
+.hl {
+  --hl: #ffd60a;
+  color: #14110a;
+  padding: 0 0.12em;
+  margin: 0 -0.12em;
+  border-radius: 0.08em;
+  background: linear-gradient(var(--hl), var(--hl)) left center / 100% 86% no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  animation: hl-sweep 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) 0.5s both;
+}
+@keyframes hl-sweep {
+  from {
+    background-size: 0% 86%;
+    color: var(--text);
+  }
+  60% {
+    color: #14110a;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hl {
+    animation: none;
+  }
+}

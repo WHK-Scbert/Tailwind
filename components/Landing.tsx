@@ -115,7 +115,7 @@ export function Landing() {
     <div className="landing">
       <section className="pb-14 pt-8 sm:pt-14">
         <h1 className="display max-w-5xl text-[2.6rem] leading-[1.02] sm:text-6xl lg:text-7xl">
-          Every stock has something pushing it and something in its way.
+          Every stock has something <span className="hl">pushing it</span> and something in its way.
         </h1>
         <div className="mt-7 flex flex-wrap items-end justify-between gap-6">
           <p className="max-w-xl text-lg text-fg2">
