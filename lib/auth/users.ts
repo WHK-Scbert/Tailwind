@@ -29,6 +29,8 @@ export interface Account {
   plan: PlanId;
   requestedPlan: PlanId | null;
   createdAt: string;
+  /** True while a Stripe subscription pays for this account's plan. */
+  subscribed: boolean;
 }
 
 const toAccount = (u: UserRow): Account => ({
@@ -38,6 +40,7 @@ const toAccount = (u: UserRow): Account => ({
   plan: planOf(u.plan).id,
   requestedPlan: isPlanId(u.requestedPlan) ? u.requestedPlan : null,
   createdAt: u.createdAt,
+  subscribed: Boolean(u.stripeSubscriptionId),
 });
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -201,6 +204,11 @@ export async function requireAgentTeam(): Promise<void> {
   if (!plan.agentTeam) throw new PlanLimitError(`Agent teams are part of the Pro plan. You are on ${plan.name}.`);
 }
 
+export async function requireDeepResearch(): Promise<void> {
+  const plan = await currentPlan();
+  if (!plan.deepResearch) throw new PlanLimitError(`Deep research is part of the Plus and Pro plans. You are on ${plan.name}.`);
+}
+
 // ---------- plan changes ----------
 
 export async function requestPlan(plan: unknown): Promise<Account> {
@@ -212,6 +220,8 @@ export async function requestPlan(plan: unknown): Promise<Account> {
   if (!u) throw new AuthRequiredError();
   // Moving down, or back to the current plan, needs nobody's approval.
   const down = (PLANS[plan].priceUsd ?? 0) <= (planOf(u.plan).priceUsd ?? Infinity);
+  // A paid subscription is changed or cancelled through Stripe, so the charge and the plan stay in step.
+  if (u.stripeSubscriptionId && plan !== u.plan) throw new BadRequestError("Your plan is paid by subscription. Open Manage billing to change or cancel it.");
   const set = down && u.plan !== "owner" ? { plan, requestedPlan: null } : { requestedPlan: plan === u.plan ? null : plan };
   const [row] = await db.update(users).set(set).where(eq(users.id, id)).returning();
   return toAccount(row);

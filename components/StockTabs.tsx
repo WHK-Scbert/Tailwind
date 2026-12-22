@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
 
-const TABS = ["Analysis", "Chart", "Technicals", "Fundamentals", "Financials", "Valuation", "Earnings", "News", "Ask Claude"] as const;
+const TABS = ["Analysis", "Chart", "Technicals", "Fundamentals", "Financials", "Valuation", "Earnings", "News", "Research", "Ask Claude"] as const;
 export type TabName = (typeof TABS)[number];
 
 /** Tabs whose panel stays mounted once opened, so its state (the chat so far) survives switching tabs. */
-const KEEP_MOUNTED: readonly TabName[] = ["Ask Claude"];
+const KEEP_MOUNTED: readonly TabName[] = ["Ask Claude", "Research"];
 
 const slug = (t: TabName) => t.toLowerCase().replace(/\s+/g, "-");
 
@@ -18,6 +18,7 @@ const ICONS: Record<TabName, React.ReactNode> = {
   Valuation: <path d="M12 4v16M5 8h14M5 8l-2.5 6a3 3 0 0 0 5 0zM19 8l-2.5 6a3 3 0 0 0 5 0zM8 20h8" />,
   Earnings: <path d="M12 3v18M16.5 7.5c-.6-1.4-2.3-2-4.5-2-2.3 0-4 1.1-4 3 0 4.5 9 2 9 6.5 0 1.9-1.9 3-4.5 3-2.4 0-4.2-.8-4.8-2.5" />,
   News: <path d="M5 5h11v14H6a2 2 0 0 1-2-2V5zM16 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5M8 16h3" />,
+  Research: <path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20M8 9h5M8 12h3" />,
   "Ask Claude": <path d="M5 5h14v10H10l-4 4v-4H5z" />,
 };
 

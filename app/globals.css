@@ -563,3 +563,117 @@ details[open] > summary::before {
   font-weight: 400;
   color: var(--text-2);
 }
+
+/* ---------- Public landing page ---------- */
+.display {
+  font-family: "Archivo Variable", var(--font-sans);
+  font-stretch: 118%;
+  font-weight: 620;
+  letter-spacing: -0.028em;
+}
+.gauge {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  padding: 1.5rem;
+}
+@media (min-width: 640px) {
+  .gauge {
+    padding: 2rem 2.25rem;
+  }
+}
+.gauge-grid {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 34%) 1fr;
+}
+@media (min-width: 1024px) {
+  .gauge-grid {
+    grid-template-columns: 17rem 1fr;
+  }
+}
+.gauge-scale {
+  position: relative;
+  height: 1.5rem;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.gauge-scale span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.gauge-row + .gauge-row {
+  border-top: 1px solid var(--hairline);
+}
+/* The track's background draws the scale: a faint line per point and a firm one at zero. */
+.gauge-track {
+  position: relative;
+  background:
+    linear-gradient(var(--hairline-strong), var(--hairline-strong)) 50% 0 / 1px 100% no-repeat,
+    repeating-linear-gradient(to right, var(--hairline) 0 1px, transparent 1px 10%);
+}
+.gauge-bar {
+  position: absolute;
+  top: 50%;
+  height: 14px;
+  margin-top: -7px;
+  border-radius: 2px;
+  animation: gauge-grow 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.gauge-value {
+  position: absolute;
+  top: 50%;
+  margin-top: -0.6em;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-2);
+}
+@keyframes gauge-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+.specimen {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  padding: 1.5rem;
+}
+.specimen mark {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text);
+  border-bottom: 1px dashed var(--accent);
+  border-radius: 3px 3px 0 0;
+  padding: 0 0.3em;
+}
+.specimen b {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.plans-table th,
+.plans-table td {
+  padding: 0.8rem 1rem 0.8rem 0;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: baseline;
+}
+.plans-table thead th {
+  border-bottom-color: var(--border);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gauge-bar {
+    animation: none;
+  }
+}
+.tool + .tool {
+  border-top: 1px solid var(--border);
+}
+/* Room at both ends for the −5 and +5 value labels. */
+.gauge-scale,
+.gauge-track {
+  margin-inline: 1.75rem;
+}
+@media (max-width: 639px) {
+  /* Too narrow for eleven tick labels: keep the ends and zero. */
+  .gauge-scale span:not(:first-child):not(:nth-child(6)):not(:last-child) {
+    display: none;
+  }
+}

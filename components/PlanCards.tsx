@@ -7,9 +7,11 @@ import { PLANS, PUBLIC_PLANS, type PlanId } from "@/lib/plans";
 export interface PlanAccount {
   plan: PlanId;
   requestedPlan: PlanId | null;
+  subscribed?: boolean;
 }
 
-export function PlanCards({ account: initial }: { account: PlanAccount | null }) {
+/** `billing`: Stripe is set up, so paid plans are bought online instead of requested. */
+export function PlanCards({ account: initial, billing = false }: { account: PlanAccount | null; billing?: boolean }) {
   const [account, setAccount] = useState(initial);
   const [busy, setBusy] = useState<PlanId | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +35,28 @@ export function PlanCards({ account: initial }: { account: PlanAccount | null })
     setBusy(null);
   }
 
+  /** Sends the browser to Stripe: its checkout page for a plan, or its billing page. */
+  async function pay(plan: PlanId | "portal") {
+    setBusy(plan === "portal" ? "free" : plan);
+    setError(null);
+    try {
+      const res = await fetch("/api/billing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(plan === "portal" ? { action: "portal" } : { action: "checkout", plan }),
+      });
+      const body = (await res.json().catch(() => null)) as { url?: string; changed?: boolean; error?: string } | null;
+      if (res.ok && body?.url) return window.location.assign(body.url);
+      if (res.ok && body?.changed) return window.location.reload();
+      setError(body?.error ?? "Could not reach the payment page. Try again.");
+    } catch {
+      setError("Could not reach the server. Try again.");
+    }
+    setBusy(null);
+  }
+
   const current = account ? PLANS[account.plan] : null;
+  const subscribed = Boolean(account?.subscribed);
 
   return (
     <div>
@@ -84,6 +107,14 @@ export function PlanCards({ account: initial }: { account: PlanAccount | null })
                   </p>
                 ) : account.plan === "owner" ? (
                   <p className="py-2.5 text-center text-sm text-fg3">Included in Owner</p>
+                ) : billing && subscribed && !p.priceUsd ? (
+                  <button className="btn w-full !py-2.5" onClick={() => pay("portal")} disabled={busy !== null}>
+                    {busy === p.id ? "One moment…" : "Cancel in billing"}
+                  </button>
+                ) : billing && p.priceUsd ? (
+                  <button className={`btn w-full !py-2.5 ${featured ? "btn-primary" : ""}`} onClick={() => pay(p.id)} disabled={busy !== null}>
+                    {busy === p.id ? "One moment…" : subscribed ? `Switch to ${p.name}` : `Subscribe to ${p.name}`}
+                  </button>
                 ) : asked ? (
                   <div className="text-center">
                     <p className="btn w-full !cursor-default !py-2.5">Upgrade requested</p>
@@ -106,9 +137,23 @@ export function PlanCards({ account: initial }: { account: PlanAccount | null })
           {error}
         </p>
       )}
-      <p className="mt-5 text-center text-xs text-fg3">
-        Online payment is not set up yet. Asking for Plus or Pro sends a request, and the site owner switches your account by hand. Nothing is charged here.
-      </p>
+      {billing ? (
+        <p className="mt-5 text-center text-xs text-fg3">
+          Paid plans are billed monthly through Stripe and renew until you cancel. Switching between Plus and Pro is prorated.
+          {subscribed && (
+            <>
+              {" "}
+              <button className="underline" onClick={() => pay("portal")} disabled={busy !== null}>
+                Manage billing
+              </button>
+            </>
+          )}
+        </p>
+      ) : (
+        <p className="mt-5 text-center text-xs text-fg3">
+          Online payment is not set up yet. Asking for Plus or Pro sends a request, and the site owner switches your account by hand. Nothing is charged here.
+        </p>
+      )}
     </div>
   );
 }

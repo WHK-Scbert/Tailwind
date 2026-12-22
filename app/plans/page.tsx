@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { eq, sql } from "drizzle-orm";
 import { AccountsTable, OwnerCodeForm } from "@/components/AccountPanels";
 import { PlanCards } from "@/components/PlanCards";
+import { billingConfigured } from "@/lib/billing/stripe";
 import { aiUsedToday, currentAccount } from "@/lib/auth/users";
 import { getDb } from "@/lib/db";
 import { userStocks } from "@/lib/db/schema";
@@ -66,7 +67,7 @@ export default async function PlansPage() {
         </section>
       )}
 
-      <PlanCards account={account ? { plan: account.plan, requestedPlan: account.requestedPlan } : null} />
+      <PlanCards billing={billingConfigured()} account={account ? { plan: account.plan, requestedPlan: account.requestedPlan, subscribed: account.subscribed } : null} />
 
       {account?.plan === "owner" && <AccountsTable />}
       {account && account.plan !== "owner" && <OwnerCodeForm />}

@@ -23,7 +23,7 @@ export function proxy(req: NextRequest) {
     if (pathname === "/login" || pathname === "/signup") return NextResponse.redirect(new URL("/", req.url));
     return pass();
   }
-  if (PUBLIC_PAGES.has(pathname) || PUBLIC_FILES.has(pathname) || pathname.startsWith("/api/auth/")) return pass();
+  if (PUBLIC_PAGES.has(pathname) || PUBLIC_FILES.has(pathname) || pathname.startsWith("/api/auth/") || pathname === "/api/stripe/webhook") return pass();
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Sign in to continue.", kind: "auth" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }

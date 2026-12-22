@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/archivo/wdth.css";
 import "@fontsource/instrument-serif/400.css";
 import "@fontsource/instrument-serif/400-italic.css";
 import "./globals.css";
@@ -48,7 +49,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </>
               ) : (
                 <>
-                  <Link href="/plans" className="rounded-full px-3 py-1.5 text-sm font-medium" style={{ color: "var(--text-2)" }}>
+                  <Link href="/plans" className="hidden rounded-full sm:inline px-3 py-1.5 text-sm font-medium" style={{ color: "var(--text-2)" }}>
                     Plans
                   </Link>
                   <ThemeToggle />

@@ -4,7 +4,7 @@
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 
 /** Schema only: without the SDK parser, a validation problem reaches our retry instead of throwing. */
-function jsonFormat(schema: z.ZodType) {
+export function jsonFormat(schema: z.ZodType) {
   const { type, schema: json } = betaZodOutputFormat(schema as never);
   return { type, schema: json };
 }
@@ -88,7 +88,7 @@ function activityLabel(block: Beta.BetaContentBlock): string | null {
   return null;
 }
 
-interface StreamHooks {
+export interface StreamHooks {
   onText?: (delta: string) => void;
   onActivity?: (label: string) => void;
   signal?: AbortSignal;
@@ -98,7 +98,7 @@ interface StreamHooks {
  * One streamed request, resumed while the server-side tool loop reports `pause_turn`.
  * Logs usage per request and returns the whole turn's content.
  */
-async function runTurn(job: string, key: ModelKey, base: Omit<Beta.MessageCreateParamsNonStreaming, "model" | "messages">, user: string, hooks: StreamHooks = {}) {
+export async function runTurn(job: string, key: ModelKey, base: Omit<Beta.MessageCreateParamsNonStreaming, "model" | "messages">, user: string, hooks: StreamHooks = {}) {
   const client = getClient();
   const model = modelId(key);
   const messages: Beta.BetaMessageParam[] = [{ role: "user", content: user }];

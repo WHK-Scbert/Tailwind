@@ -37,6 +37,7 @@ The key is read only on the server and never sent to the browser.
 | `DATABASE_URL` | On Vercel | A Neon connection string (`postgresql://...`) keeps the data in Neon. Anything else, or nothing, uses a local Postgres folder (default `data/market-pulse.pglite`). |
 | `MONTHLY_AI_BUDGET_USD` | Optional | Monthly cap for estimated Claude cost (default 15). Can be changed in Settings. |
 | `APP_PASSWORD` | On Vercel | The owner code. Sign up, open Plans, choose "I run this site" and enter it: your account becomes the owner (no limits, settings, costs, accounts). |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | For payments | Turns on Stripe Checkout for Plus and Pro. Use a restricted key. In Stripe, add a webhook endpoint at `/api/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed` and `charge.dispute.created`. Unset: paid plans are requests the owner approves. |
 | `SESSION_SECRET` | Optional | Signs the sign-in cookie. Unset: derived from the database connection string. |
 | `MARKET_DATA_PROVIDER` | Optional | Unset: Yahoo Finance. `finnhub`: Finnhub and Twelve Data (needs both keys below). `fixture`: offline sample data. |
 | `FINNHUB_API_KEY`, `TWELVEDATA_API_KEY` | Optional | Only for `MARKET_DATA_PROVIDER=finnhub`. |

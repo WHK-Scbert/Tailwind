@@ -13,6 +13,7 @@ import { InsidersPanel } from "@/components/InsidersPanel";
 import { IndicatorTable } from "@/components/IndicatorTable";
 import { NewsList } from "@/components/NewsList";
 import { PriceChart } from "@/components/PriceChart";
+import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScoreDial, ScoreRow } from "@/components/Score";
 import { SubScoreChip } from "@/components/ScoreBadge";
 import { ScoreHistory } from "@/components/ScoreHistory";
@@ -21,6 +22,8 @@ import { StockTabs } from "@/components/StockTabs";
 import { EmptyState } from "@/components/States";
 import { RemoveStockButton } from "@/components/RemoveStockButton";
 import { aiConfigured } from "@/lib/ai/client";
+import { currentPlan } from "@/lib/auth/users";
+import { sampleMode } from "@/lib/team/sample";
 import { formatNyDateTime } from "@/lib/market/hours";
 import { changeColor, pctText, priceText, scoreHue } from "@/lib/ui";
 import { analysisView, earningsView, newsView, stockView, technicalsView } from "@/lib/views";
@@ -35,6 +38,7 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
   const { stock, quote, score, isStale, exposures, history } = v;
   const [tech, earn, news, analysis] = await Promise.all([technicalsView(stock.id), earningsView(stock.id), newsView(stock.id), analysisView(stock.id)]);
   const configured = aiConfigured();
+  const plan = await currentPlan();
 
   const hue = score ? scoreHue(score.outlook) : "var(--accent)";
   const beats = earn.history.filter((q) => q.epsActual !== null && q.epsEstimate !== null);
@@ -207,6 +211,7 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
             </div>
           ),
           News: <NewsList items={news} />,
+          Research: <ResearchPanel ticker={stock.ticker} name={stock.name} claudeConfigured={configured || sampleMode()} allowed={plan.deepResearch} />,
           "Ask Claude": <ChatPanel ticker={stock.ticker} claudeConfigured={configured} />,
         }}
       />

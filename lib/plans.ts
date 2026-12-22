@@ -13,6 +13,8 @@ export interface Plan {
   stocks: number;
   /** Most Claude requests in one day (New York time). */
   aiPerDay: number;
+  /** Deep research: a multi-source, cited report on one stock. */
+  deepResearch: boolean;
   /** Agent teams: several Claude agents researching together. */
   agentTeam: boolean;
   features: string[];
@@ -27,6 +29,7 @@ export const PLANS: Record<PlanId, Plan> = {
     stocks: 3,
     aiPerDay: 5,
     agentTeam: false,
+    deepResearch: false,
     features: ["3 stocks on your watchlist", "5 AI requests a day", "Charts with 70 drawing tools and 30 indicators", "Holdings, price alerts and dip finder"],
   },
   plus: {
@@ -37,7 +40,8 @@ export const PLANS: Record<PlanId, Plan> = {
     stocks: 15,
     aiPerDay: 50,
     agentTeam: false,
-    features: ["15 stocks on your watchlist", "50 AI requests a day", "Backtests written in plain words", "Custom indicators from plain words, Python or R", "Everything in Free"],
+    deepResearch: true,
+    features: ["15 stocks on your watchlist", "50 AI requests a day", "Deep research reports with sources, on any stock you follow", "Backtests written in plain words", "Custom indicators from plain words, Python or R", "Everything in Free"],
   },
   pro: {
     id: "pro",
@@ -47,6 +51,7 @@ export const PLANS: Record<PlanId, Plan> = {
     stocks: 50,
     aiPerDay: 200,
     agentTeam: true,
+    deepResearch: true,
     features: ["50 stocks on your watchlist", "200 AI requests a day", "Agent teams: several AI researchers on one question", "Earnings call summaries and portfolio reviews", "Everything in Plus"],
   },
   owner: {
@@ -57,6 +62,7 @@ export const PLANS: Record<PlanId, Plan> = {
     stocks: 100000,
     aiPerDay: 100000,
     agentTeam: true,
+    deepResearch: true,
     features: ["No limits", "Site settings, costs and accounts"],
   },
 };

@@ -177,6 +177,8 @@ CREATE TABLE IF NOT EXISTS users (
   failed_logins INTEGER NOT NULL DEFAULT 0,
   locked_until TEXT
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
 CREATE TABLE IF NOT EXISTS user_stocks (
   user_id INTEGER NOT NULL,
   stock_id INTEGER NOT NULL,

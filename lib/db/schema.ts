@@ -237,6 +237,9 @@ export const users = pgTable("users", {
   lastLoginAt: text("last_login_at"),
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: text("locked_until"),
+  // added: Stripe billing. Null until the account first pays.
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
 });
 
 // added: which stocks are on each account's watchlist. The stock rows and their market data are shared.

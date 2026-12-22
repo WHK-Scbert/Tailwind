@@ -46,6 +46,28 @@ export function readSession(value: string | undefined | null, now = Date.now()):
   }
 }
 
+/** Sign a small JSON value (a run ticket, for example) so the server can trust it when it comes back. */
+export function signValue(value: object): string {
+  const body = Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${body}.${sign(`v|${body}`)}`;
+}
+
+/** The value inside a signed ticket, or null if it was altered. Expiry is the caller's to check. */
+export function readValue<T>(ticket: unknown): T | null {
+  if (typeof ticket !== "string") return null;
+  const dot = ticket.indexOf(".");
+  if (dot <= 0) return null;
+  const body = ticket.slice(0, dot);
+  const given = Buffer.from(ticket.slice(dot + 1));
+  const expected = Buffer.from(sign(`v|${body}`));
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  try {
+    return JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
 export function sessionCookieOptions() {
   return { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/", maxAge: SESSION_DAYS * 86400 };
 }
