@@ -220,6 +220,19 @@ export const DEFAULT_STUDIES = (): Study[] => {
   return out;
 };
 
+/** Volume is part of the plain chart, so it does not count against a plan's indicator limit. */
+export const countsAsIndicator = (s: Pick<Study, "kind">) => s.kind !== "volume";
+
+/** Cut a set of studies down to what a plan allows: the first `limit` indicators, and custom ones only with the paid tools. */
+export function fitStudies(studies: Study[], limit: number, customAllowed: boolean): Study[] {
+  let n = 0;
+  return studies.filter((s) => {
+    if (!countsAsIndicator(s)) return true;
+    if (s.kind === "custom" && !customAllowed) return false;
+    return ++n <= limit;
+  });
+}
+
 /** Clamp stored or user-typed settings to each parameter's allowed range. */
 export function sanitizeStudy(s: Study): Study {
   const def = STUDY_DEFS[s.kind];

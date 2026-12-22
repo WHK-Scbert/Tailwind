@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AiLevel, ChartContext } from "@/lib/chart/context";
 import { marketStructure } from "@/lib/chart/structure";
-import { computeStudy, customOutput, DEFAULT_STUDIES, makeStudy, newId, placementOf, sanitizeStudy, STUDY_COLORS, STUDY_DEFS, STUDY_KINDS, studyTitle, type Study, type StudyKind, type StudyOutput } from "@/lib/chart/studies";
+import { computeStudy, countsAsIndicator, customOutput, DEFAULT_STUDIES, fitStudies, makeStudy, newId, placementOf, sanitizeStudy, STUDY_COLORS, STUDY_DEFS, STUDY_KINDS, studyTitle, type Study, type StudyKind, type StudyOutput } from "@/lib/chart/studies";
 import { aggregateCandles } from "@/lib/chart/timeframe";
 import { atr } from "@/lib/indicators";
 import { DRAWING_TYPES, EMOJI, POINTS_NEEDED, TEXT_TOOLS, TIMEFRAME_LABEL, TIMEFRAMES, TOOL_GROUPS, TOOLS, type Candle, type Drawing, type DrawingType, type Timeframe, type ToolGroupId } from "@/lib/chart/types";
@@ -15,6 +15,7 @@ import { IndicatorBuilder } from "./IndicatorBuilder";
 import { runIndicator } from "./runIndicator";
 import { api, EmptyState, ErrorState, Skeleton, type ApiErr } from "../States";
 import { AiPanel } from "./AiPanel";
+import { UpgradeDialog } from "./UpgradeDialog";
 import type { TimeMachineResult } from "@/lib/chart/timemachine";
 import type { Forecast } from "./ForecastOverlay";
 import { TimeMachinePanel, type PlanPrices } from "./TimeMachinePanel";
@@ -102,7 +103,18 @@ function placeHint(tool: DrawingType): string {
   return `click ${need} points in order.`;
 }
 
+/** What the account's plan allows on the chart. */
+export interface ChartAccess {
+  /** AI analysis, Time Machine, backtests and custom indicators. */
+  tools: boolean;
+  /** Most indicators at once, not counting volume. */
+  indicators: number;
+}
+
+const FULL_ACCESS: ChartAccess = { tools: true, indicators: 100 };
+
 interface WorkspaceProps {
+  access?: ChartAccess;
   ticker: string;
   /**
    * embedded: a card inside the stock page's Chart tab, with a link to the full page.
@@ -115,7 +127,7 @@ interface WorkspaceProps {
   topBarExtra?: React.ReactNode;
 }
 
-export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, topBarExtra }: WorkspaceProps) {
+export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, topBarExtra, access = FULL_ACCESS }: WorkspaceProps) {
   const [data, setData] = useState<CandleData | null>(null);
   const [err, setErr] = useState<ApiErr | null>(null);
   const [loading, setLoading] = useState(true);
@@ -148,6 +160,11 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const [aiOpen, setAiOpen] = useState(false);
   const [tmOpen, setTmOpen] = useState(false);
   const [btOpen, setBtOpen] = useState(false);
+  /** A paid tool the Free plan clicked: its name, for the plans dialog. */
+  const [upsell, setUpsell] = useState<string | null>(null);
+  /** AI analysis and the Time Machine read stored data, so the stock must be on the watchlist. */
+  const [watched, setWatched] = useState(true);
+  const [needWatch, setNeedWatch] = useState<string | null>(null);
   const [tradeMarkers, setTradeMarkers] = useState<TradeMarker[] | null>(null);
   const [plan, setPlan] = useState<PlanPrices | null>(null);
   const [tmResult, setTmResult] = useState<TimeMachineResult | null>(null);
@@ -163,9 +180,12 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const load = useCallback(async () => {
     setLoading(true);
     setErr(null);
-    const r = await api<CandleData>(`/api/stocks/${encodeURIComponent(ticker)}/candles?range=ALL`);
+    const r = await api<CandleData & { watched: boolean }>(`/api/chart/candles?ticker=${encodeURIComponent(ticker)}`);
     setLoading(false);
-    if (r.ok) setData({ candles: r.data.candles, earningsDates: r.data.earningsDates });
+    if (r.ok) {
+      setData({ candles: r.data.candles, earningsDates: r.data.earningsDates });
+      setWatched(r.data.watched);
+    }
     else setErr(r.err);
   }, [ticker]);
   useEffect(() => {
@@ -182,12 +202,14 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
       if (typeof s.magnet === "boolean") setMagnet(s.magnet);
       if (Array.isArray(s.studies)) setStudies(s.studies.filter((x) => x && STUDY_KINDS.includes(x.kind) && typeof x.id === "string" && (x.kind !== "custom" || CustomIndicator.safeParse(x.custom).success)).map(sanitizeStudy));
     }
+    // A plan with a limit keeps the first indicators that fit, from the saved layout or the defaults.
+    setStudies((ss) => fitStudies(ss, access.indicators, access.tools));
     const lib = readJson<unknown[]>(LIBRARY_KEY);
     if (Array.isArray(lib)) setLibrary(lib.flatMap((x) => { const p = CustomIndicator.safeParse(x); return p.success ? [p.data] : []; }));
     setDrawings(cleanDrawings(readJson(drawingsKey(ticker))));
     setHistory({ past: [], future: [] });
     setRestored(true);
-  }, [ticker]);
+  }, [ticker, access.indicators, access.tools]);
   useEffect(() => {
     if (restored) writeJson(SETTINGS_KEY, { timeframe, chartType, scale, magnet, studies } satisfies Settings);
   }, [restored, timeframe, chartType, scale, magnet, studies]);
@@ -290,9 +312,24 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
     [bars, beginEdit],
   );
 
+  /** True when the tool may open. Otherwise it shows why not: the plans, or that the stock is not followed. */
+  const allowed = (what: string, needsWatchlist = false): boolean => {
+    if (!access.tools) {
+      setMenu(null);
+      setUpsell(what);
+      return false;
+    }
+    if (needsWatchlist && !watched) {
+      setNeedWatch(what);
+      return false;
+    }
+    return true;
+  };
+
   // ----- Time Machine plan, drawn as three draggable lines -----
   const openTimeMachine = () => {
     if (tmOpen) return setTmOpen(false);
+    if (!allowed("the Time Machine", true)) return;
     setAiOpen(false);
     setBtOpen(false);
     setTool(null);
@@ -344,13 +381,19 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   }, [timeframe, studies, drawings, hideDrawings]);
 
   // ----- studies -----
+  const indicatorCount = studies.filter(countsAsIndicator).length;
   const addStudy = (kind: StudyKind) => {
+    if (countsAsIndicator({ kind }) && indicatorCount >= access.indicators) {
+      setMenu(null);
+      return setUpsell(`more than ${access.indicators} indicators`);
+    }
     setStudies((ss) => [...ss, makeStudy(kind, ss)]);
     setMenu(null);
   };
   const patchStudy = (id: string, patch: Partial<Study>) => setStudies((ss) => ss.map((s) => (s.id === id ? sanitizeStudy({ ...s, ...patch }) : s)));
   const removeStudy = (id: string) => setStudies((ss) => ss.filter((s) => s.id !== id));
   const addCustom = (ind: CustomIndicator) => {
+    if (!allowed("your own indicators")) return;
     setStudies((ss) => [...ss, { ...makeStudy("custom", ss), color: ind.plots[0].color, custom: ind }]);
     setMenu(null);
   };
@@ -581,6 +624,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           className="btn ml-1 h-8 shrink-0 whitespace-nowrap py-0"
           aria-pressed={btOpen}
           onClick={() => {
+            if (!btOpen && !allowed("backtesting")) return;
             setTmOpen(false);
             setAiOpen(false);
             setBtOpen((o) => !o);
@@ -595,6 +639,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
         </button>
         <button className="btn btn-primary ml-1 h-8 shrink-0 whitespace-nowrap py-0" aria-pressed={aiOpen}
           onClick={() => {
+            if (!aiOpen && !allowed("AI chart analysis", true)) return;
             setTmOpen(false);
             setBtOpen(false);
             setAiOpen((o) => !o);
@@ -627,8 +672,17 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
         {menu === "indicators" && (
           <div role="menu" className="absolute left-2 top-full z-40 mt-1 max-h-[70vh] w-[min(26rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-line bg-raised p-1 shadow-xl sm:left-40">
             <p className="px-2.5 py-1.5 text-xs uppercase tracking-wide text-fg2">Add an indicator</p>
+            {!access.tools && (
+              <p className="mx-1 rounded bg-surface px-2 py-1.5 text-xs text-fg2">
+                Free plan: {access.indicators} indicators at a time, {Math.min(indicatorCount, access.indicators)} on the chart now. Remove one to swap, or{" "}
+                <button className="underline" style={{ color: "var(--accent)" }} onClick={() => { setMenu(null); setUpsell("every indicator at once"); }}>
+                  see the plans
+                </button>
+                .
+              </p>
+            )}
             <p className="mt-1 border-t border-line px-2.5 pb-1 pt-2 text-xs uppercase tracking-wide text-fg2">Your indicators</p>
-            <button role="menuitem" className="flex w-full flex-col rounded px-2.5 py-1.5 text-left hover:bg-surface" onClick={() => { setMenu(null); setBuilder({ initial: null }); }}>
+            <button role="menuitem" className="flex w-full flex-col rounded px-2.5 py-1.5 text-left hover:bg-surface" onClick={() => { setMenu(null); if (allowed("your own indicators")) setBuilder({ initial: null }); }}>
               <span className="flex items-center gap-1.5 text-sm text-accent"><Icon name="code" size={15} /> Make your own</span>
               <span className="text-xs text-fg2">Describe it in plain words, or paste Python or R. Claude writes the code.</span>
             </button>
@@ -638,7 +692,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
                   <span className="truncate text-sm">{ind.name}</span>
                   <span className="truncate text-xs text-fg2">{ind.summary}</span>
                 </button>
-                <button className={ICON_BTN} aria-label={`Change ${ind.name}`} title="Change" onClick={() => { setMenu(null); setBuilder({ initial: ind }); }}>
+                <button className={ICON_BTN} aria-label={`Change ${ind.name}`} title="Change" onClick={() => { setMenu(null); if (allowed("your own indicators")) setBuilder({ initial: ind }); }}>
                   <Icon name="gear" size={15} />
                 </button>
                 <button className={ICON_BTN} aria-label={`Delete ${ind.name}`} title="Delete" onClick={() => deleteCustom(ind)}>
@@ -909,6 +963,26 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
         )}
         {aiOpen && <AiPanel ticker={ticker} timeframeLabel={TIMEFRAME_LABEL[timeframe]} getContext={getContext} onPlotLevels={plotLevels} onClose={() => setAiOpen(false)} />}
       </div>
+
+      {upsell && <UpgradeDialog what={upsell} onClose={() => setUpsell(null)} />}
+      {needWatch && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" onClick={() => setNeedWatch(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="need-watch-title" className="w-full max-w-sm rounded-xl border border-line bg-raised p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <h2 id="need-watch-title" className="text-base font-semibold">
+              Add {ticker} to your watchlist first
+            </h2>
+            <p className="mt-2 text-sm text-fg2">{needWatch.charAt(0).toUpperCase() + needWatch.slice(1)} works from data Tailwind stores for the stocks you follow. The chart, drawing tools, indicators and backtests work on any stock.</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button className="btn" onClick={() => setNeedWatch(null)}>
+                Not now
+              </button>
+              <Link href="/" className="btn btn-primary">
+                Go to the portfolio
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Bottom bar */}
       <div className="flex items-center gap-1 border-t border-line px-2 py-0.5">

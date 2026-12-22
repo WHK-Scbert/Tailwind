@@ -106,7 +106,9 @@ export function Landing() {
     { label: "Price", cells: PUBLIC_PLANS.map((p) => (p.priceUsd ? `$${p.priceUsd} a month` : "Free")) },
     { label: "Stocks you can follow", cells: PUBLIC_PLANS.map((p) => String(p.stocks)) },
     { label: "AI requests a day", cells: PUBLIC_PLANS.map((p) => String(p.aiPerDay)) },
-    { label: "Scores, charts, backtests, financials", cells: PUBLIC_PLANS.map(() => "Included") },
+    { label: "Scores, financials, charts for any stock", cells: PUBLIC_PLANS.map(() => "Included") },
+    { label: "Indicators on a chart", cells: PUBLIC_PLANS.map((p) => (p.chartTools ? "All of them" : `${p.chartIndicators} at a time`)) },
+    { label: "AI chart analysis, backtests, custom indicators", cells: PUBLIC_PLANS.map((p) => yes(p.chartTools)) },
     { label: "Deep research reports", cells: PUBLIC_PLANS.map((p) => yes(p.deepResearch)) },
     { label: "Agent research team", cells: PUBLIC_PLANS.map((p) => yes(p.agentTeam)) },
   ];

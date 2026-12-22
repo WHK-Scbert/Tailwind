@@ -4,7 +4,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChartWorkspace } from "./ChartWorkspace";
+import { api } from "../States";
+import { ChartWorkspace, type ChartAccess } from "./ChartWorkspace";
 import { BAR_BTN, Icon, ICON_BTN } from "./icons";
 
 export interface WatchItem {
@@ -21,7 +22,7 @@ const priceText = (n: number | null) => (n === null ? "–" : n.toFixed(2));
 const pctText = (n: number | null) => (n === null ? "–" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`);
 const tone = (n: number | null) => (n === null || n === 0 ? "var(--text-2)" : n > 0 ? "var(--pos-mid)" : "var(--neg-mid)");
 
-export function ChartPage({ ticker, name, watchlist }: { ticker: string; name: string; watchlist: WatchItem[] }) {
+export function ChartPage({ ticker, name, watched, watchlist, access }: { ticker: string; name: string; watched: boolean; watchlist: WatchItem[]; access: ChartAccess }) {
   const router = useRouter();
   const [top, setTop] = useState(53);
   const [listOpen, setListOpen] = useState(true);
@@ -91,12 +92,15 @@ export function ChartPage({ ticker, name, watchlist }: { ticker: string; name: s
           key={ticker}
           ticker={ticker}
           variant="page"
+          access={access}
           onSymbolSearch={(initial) => setSearch(initial ?? "")}
           topBarExtra={
             <>
-              <Link href={`/stock/${encodeURIComponent(ticker)}`} className={`${BAR_BTN} hidden whitespace-nowrap sm:inline-flex`} style={{ color: "var(--text-2)" }} title={`Scores, fundamentals, earnings and news for ${ticker}`}>
-                Details
-              </Link>
+              {watched && (
+                <Link href={`/stock/${encodeURIComponent(ticker)}`} className={`${BAR_BTN} hidden whitespace-nowrap sm:inline-flex`} style={{ color: "var(--text-2)" }} title={`Scores, fundamentals, earnings and news for ${ticker}`}>
+                  Details
+                </Link>
+              )}
               <button className={ICON_BTN} aria-pressed={listOpen} onClick={toggleList} aria-label={listOpen ? "Hide watchlist" : "Show watchlist"} title={listOpen ? "Hide watchlist" : "Show watchlist"}>
                 <Icon name="list" />
               </button>
@@ -124,6 +128,7 @@ export function ChartPage({ ticker, name, watchlist }: { ticker: string; name: s
             <span className="w-14 text-right">Chg%</span>
           </div>
           <ul className="min-h-0 flex-1 overflow-y-auto py-1">
+            {watchlist.length === 0 && <li className="px-3 py-3 text-xs leading-snug text-fg2">No stocks followed yet. You can still chart any stock: find a symbol above.</li>}
             {watchlist.map((w) => {
               const on = w.ticker === ticker;
               return (
@@ -148,10 +153,10 @@ export function ChartPage({ ticker, name, watchlist }: { ticker: string; name: s
             })}
           </ul>
           <p className="border-t border-line px-3 py-2 text-[11px] leading-snug text-fg3">
-            Your portfolio. Add stocks from the{" "}
-            <Link href="/" className="underline">
-              portfolio page
-            </Link>
+            Your portfolio. Any other stock:{" "}
+            <button className="underline" onClick={() => setSearch("")}>
+              find a symbol
+            </button>
             . Alt+↑ / Alt+↓ steps through the list.
           </p>
         </aside>
@@ -162,22 +167,49 @@ export function ChartPage({ ticker, name, watchlist }: { ticker: string; name: s
   );
 }
 
+interface SymbolRow {
+  ticker: string;
+  name: string;
+  changePct?: number | null;
+}
+
+const TICKER_RE = /^[A-Z][A-Z0-9.\-]{0,9}$/;
+
 function SymbolSearch({ initial, watchlist, current, onPick, onClose }: { initial: string; watchlist: WatchItem[]; current: string; onPick: (t: string) => void; onClose: () => void }) {
   const [q, setQ] = useState(initial);
   const [active, setActive] = useState(0);
+  const [found, setFound] = useState<{ q: string; rows: SymbolRow[] } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     input.current?.focus();
     const end = input.current?.value.length ?? 0;
     input.current?.setSelectionRange(end, end);
   }, []);
-  const results = useMemo(() => {
-    const s = q.trim().toUpperCase();
-    if (!s) return watchlist;
-    const starts = watchlist.filter((w) => w.ticker.startsWith(s));
-    const rest = watchlist.filter((w) => !w.ticker.startsWith(s) && (w.ticker.includes(s) || (s.length >= 2 && w.name.toUpperCase().includes(s))));
-    return [...starts, ...rest];
-  }, [q, watchlist]);
+  const typed = q.trim().toUpperCase();
+  // Any symbol, not only the watchlist: ask the data provider a moment after the typing stops.
+  useEffect(() => {
+    if (!typed) return;
+    let live = true;
+    const t = window.setTimeout(async () => {
+      const r = await api<{ results: SymbolRow[] }>(`/api/symbols/search?q=${encodeURIComponent(typed)}`);
+      if (live) setFound({ q: typed, rows: r.ok ? r.data.results.filter((x) => TICKER_RE.test(x.ticker)) : [] });
+    }, 250);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [typed]);
+  const results = useMemo((): SymbolRow[] => {
+    if (!typed) return watchlist;
+    const starts = watchlist.filter((w) => w.ticker.startsWith(typed));
+    const rest = watchlist.filter((w) => !w.ticker.startsWith(typed) && (w.ticker.includes(typed) || (typed.length >= 2 && w.name.toUpperCase().includes(typed))));
+    const mine: SymbolRow[] = [...starts, ...rest];
+    const seen = new Set(mine.map((w) => w.ticker));
+    const others = (found?.q === typed ? found.rows : []).filter((x) => !seen.has(x.ticker));
+    // The ticker exactly as typed always opens, even when the search does not list it.
+    const exact = TICKER_RE.test(typed) && !seen.has(typed) && !others.some((x) => x.ticker === typed) ? [{ ticker: typed, name: "Open this symbol" }] : [];
+    return [...mine, ...others, ...exact];
+  }, [typed, watchlist, found]);
   const sel = Math.min(active, Math.max(0, results.length - 1));
 
   return (
@@ -231,20 +263,14 @@ function SymbolSearch({ initial, watchlist, current, onPick, onClose }: { initia
               <span className="num w-16 shrink-0 text-sm font-semibold">{w.ticker}</span>
               <span className="min-w-0 flex-1 truncate text-sm text-fg2">{w.name}</span>
               {w.ticker === current && <span className="text-[11px] text-accent">open</span>}
-              <span className="num text-xs" style={{ color: tone(w.changePct) }}>
-                {pctText(w.changePct)}
-              </span>
+              {w.changePct !== undefined && (
+                <span className="num text-xs" style={{ color: tone(w.changePct) }}>
+                  {pctText(w.changePct)}
+                </span>
+              )}
             </li>
           ))}
-          {results.length === 0 && (
-            <li className="px-3 py-4 text-sm text-fg2">
-              No stock in your portfolio matches &ldquo;{q}&rdquo;. Charts need stored price history, so{" "}
-              <Link href="/" className="underline">
-                add it to the portfolio
-              </Link>{" "}
-              first.
-            </li>
-          )}
+          {results.length === 0 && <li className="px-3 py-4 text-sm text-fg2">{typed ? <>No symbol matches &ldquo;{q}&rdquo;.</> : "Type a ticker or a company name. Any stock opens, on or off your watchlist."}</li>}
         </ul>
       </div>
     </div>

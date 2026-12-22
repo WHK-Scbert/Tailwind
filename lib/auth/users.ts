@@ -204,6 +204,11 @@ export async function requireAgentTeam(): Promise<void> {
   if (!plan.agentTeam) throw new PlanLimitError(`Agent teams are part of the Pro plan. You are on ${plan.name}.`);
 }
 
+export async function requireChartTools(what: string): Promise<void> {
+  const plan = await currentPlan();
+  if (!plan.chartTools) throw new PlanLimitError(`${what} is part of the Plus and Pro plans. You are on ${plan.name}.`);
+}
+
 export async function requireDeepResearch(): Promise<void> {
   const plan = await currentPlan();
   if (!plan.deepResearch) throw new PlanLimitError(`Deep research is part of the Plus and Pro plans. You are on ${plan.name}.`);

@@ -5,6 +5,7 @@
 // {"t":"text","v":"…"}  {"t":"error","v":"…"}  {"t":"done"}
 import { BadRequestError, handleError, notFound, tickerParam } from "@/lib/api";
 import { assertBudget } from "@/lib/ai/budget";
+import { requireChartTools } from "@/lib/auth/users";
 import { buildChartSnapshot, CHART_ANALYSIS_JOB, CHART_INSTRUCTIONS } from "@/lib/ai/chartAnalysis";
 import { streamChatReply } from "@/lib/ai/chat";
 import { getClient } from "@/lib/ai/client";
@@ -18,6 +19,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ticker:
   const { ticker, stock } = await tickerParam(params);
   if (!stock) return notFound(ticker);
   try {
+    await requireChartTools("AI chart analysis");
     const body = await req.json().catch(() => null);
     const { messages, confirm } = parseChatBody(body);
     const ctx = chartContextSchema.safeParse((body as { context?: unknown } | null)?.context);

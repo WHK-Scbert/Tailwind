@@ -146,7 +146,7 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
         counts={{ News: news.length }}
         panels={{
           Analysis: <AnalysisPanel ticker={stock.ticker} initial={analysis} claudeConfigured={configured} />,
-          Chart: <PriceChart ticker={stock.ticker} />,
+          Chart: <PriceChart ticker={stock.ticker} access={{ tools: plan.chartTools, indicators: plan.chartIndicators }} />,
           Technicals:
             tech.snapshot.historyDays === 0 ? (
               <EmptyState title="No price history stored yet" />

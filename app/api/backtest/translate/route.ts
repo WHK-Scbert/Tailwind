@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server";
 import { BadRequestError, handleError, readJson } from "@/lib/api";
 import { assertBudget } from "@/lib/ai/budget";
+import { requireChartTools } from "@/lib/auth/users";
 import { parseStrategy } from "@/lib/backtest/formula";
 import { LIMITS, translateStrategy, type TranslateInput } from "@/lib/backtest/translate";
 
@@ -11,6 +12,7 @@ export const maxDuration = 300;
 
 export async function POST(req: Request) {
   try {
+    await requireChartTools("Backtesting");
     const body = await readJson<{ description: string; answers: unknown; previous: unknown; draftNow: boolean; confirm: boolean }>(req);
     const description = typeof body.description === "string" ? body.description.trim() : "";
     if (!description) throw new BadRequestError("Describe your rules first.");

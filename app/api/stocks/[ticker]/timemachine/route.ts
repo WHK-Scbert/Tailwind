@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { BadRequestError, handleError, notFound, tickerParam } from "@/lib/api";
 import { assertBudget } from "@/lib/ai/budget";
+import { requireChartTools } from "@/lib/auth/users";
 import { TIME_MACHINE_INSTRUCTIONS, TIME_MACHINE_JOB } from "@/lib/ai/chartAnalysis";
 import { streamChatReply } from "@/lib/ai/chat";
 import { getClient } from "@/lib/ai/client";
@@ -38,6 +39,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ticker:
   const { ticker, stock } = await tickerParam(params);
   if (!stock) return notFound(ticker);
   try {
+    await requireChartTools("The Time Machine");
     const parsed = bodySchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw new BadRequestError(`Invalid plan: ${parsed.error.issues[0]?.path.join(".")} ${parsed.error.issues[0]?.message}`);
     const { plan, explain, confirm } = parsed.data;

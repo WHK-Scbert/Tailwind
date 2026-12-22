@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server";
 import { BadRequestError, handleError, readJson } from "@/lib/api";
 import { assertBudget } from "@/lib/ai/budget";
+import { requireChartTools } from "@/lib/auth/users";
 import { INDICATOR_LANGUAGES, INDICATOR_LIMITS, IndicatorDraft, type IndicatorLanguage } from "@/lib/chart/customIndicator";
 import { writeIndicator } from "@/lib/chart/indicatorWriter";
 
@@ -11,6 +12,7 @@ export const maxDuration = 300;
 
 export async function POST(req: Request) {
   try {
+    await requireChartTools("Making your own indicator");
     const body = await readJson<{ language: string; text: string; previous: unknown; error: string; confirm: boolean }>(req);
     const text = typeof body.text === "string" ? body.text.trim() : "";
     if (!text) throw new BadRequestError("Describe the indicator, or paste its code, first.");
