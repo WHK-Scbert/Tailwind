@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "../db";
 import { teamDocs } from "../db/schema";
 import { BadRequestError } from "../errors";
+import { uid } from "../auth/current";
 import { checkStrategy, parseStrategy, type SavedStrategy } from "./formula";
 
 const KIND = "strategy";
@@ -37,7 +38,7 @@ export function parseSaved(raw: unknown): SavedStrategy {
 
 export async function listStrategies(): Promise<SavedStrategy[]> {
   const db = await getDb();
-  const rows = await db.select().from(teamDocs).where(eq(teamDocs.kind, KIND)).orderBy(asc(teamDocs.sortAt), asc(teamDocs.id));
+  const rows = await db.select().from(teamDocs).where(and(eq(teamDocs.userId, await uid()), eq(teamDocs.kind, KIND))).orderBy(asc(teamDocs.sortAt), asc(teamDocs.id));
   return rows.flatMap((row) => {
     try {
       const s = JSON.parse(row.docJson) as SavedStrategy;
@@ -55,11 +56,11 @@ export async function saveStrategy(s: SavedStrategy): Promise<void> {
   const db = await getDb();
   await db
     .insert(teamDocs)
-    .values({ kind: KIND, id: s.id, docJson, sortAt: s.createdAt })
-    .onConflictDoUpdate({ target: [teamDocs.kind, teamDocs.id], set: { docJson } });
+    .values({ kind: KIND, id: s.id, docJson, sortAt: s.createdAt, userId: await uid() })
+    .onConflictDoUpdate({ target: [teamDocs.userId, teamDocs.kind, teamDocs.id], set: { docJson } });
 }
 
 export async function deleteStrategy(id: string): Promise<void> {
   const db = await getDb();
-  await db.delete(teamDocs).where(and(eq(teamDocs.kind, KIND), eq(teamDocs.id, id)));
+  await db.delete(teamDocs).where(and(eq(teamDocs.userId, await uid()), eq(teamDocs.kind, KIND), eq(teamDocs.id, id)));
 }

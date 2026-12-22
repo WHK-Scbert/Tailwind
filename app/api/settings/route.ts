@@ -7,6 +7,7 @@ import { allFactors } from "@/lib/queries";
 import { aiConfigured } from "@/lib/ai/client";
 import { dataMode } from "@/lib/data/composite";
 import { persistentDb } from "@/lib/db";
+import { requireOwner } from "@/lib/auth/users";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,7 @@ export async function PUT(req: Request) {
   const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) return apiError("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "), 400);
   try {
+    await requireOwner();
     for (const [k, v] of Object.entries(parsed.data)) {
       if (v !== undefined) await setSetting(k as keyof typeof parsed.data, v as never);
     }

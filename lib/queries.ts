@@ -2,7 +2,8 @@
 // nothing here calls a provider or Claude (acceptance check: landing renders with no outbound calls).
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { candles, factorScores, factors, marketBriefs, newsItems, quotes, stockExposures, stockScores, stocks, analyses } from "./db/schema";
+import { candles, factorScores, factors, marketBriefs, newsItems, quotes, stockExposures, stockScores, stocks, analyses, userStocks } from "./db/schema";
+import { uid } from "./auth/current";
 import { getRaw } from "./settings";
 
 export type FactorRow = typeof factors.$inferSelect;
@@ -164,8 +165,33 @@ export function isScoreStale(s: ScoreRow | null) {
   return Date.now() - new Date(s.runAt).getTime() > SCORE_FRESH_HOURS * 3600_000;
 }
 
-export async function listStocks(): Promise<StockRow[]> {
+/** Every stored stock, whoever watches it. For jobs that refresh market data. */
+export async function allStocks(): Promise<StockRow[]> {
   return (await getDb()).select().from(stocks).orderBy(asc(stocks.sortOrder), asc(stocks.id));
+}
+
+/** The signed-in account's watchlist, in its own order. Outside a request (account 0): every stock. */
+export async function listStocks(): Promise<StockRow[]> {
+  const user = await uid();
+  if (!user) return allStocks();
+  const rows = await (await getDb())
+    .select({ stock: stocks })
+    .from(userStocks)
+    .innerJoin(stocks, eq(stocks.id, userStocks.stockId))
+    .where(eq(userStocks.userId, user))
+    .orderBy(asc(userStocks.sortOrder), asc(stocks.id));
+  return rows.map((r) => r.stock);
+}
+
+/** True when the stock is on the signed-in account's watchlist (always true for account 0). */
+export async function watches(stockId: number): Promise<boolean> {
+  const user = await uid();
+  if (!user) return true;
+  const [row] = await (await getDb())
+    .select({ id: userStocks.stockId })
+    .from(userStocks)
+    .where(and(eq(userStocks.userId, user), eq(userStocks.stockId, stockId)));
+  return Boolean(row);
 }
 
 export async function portfolio(): Promise<PortfolioItem[]> {

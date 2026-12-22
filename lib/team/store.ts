@@ -6,6 +6,7 @@ import { getDb, onVercel, persistentDb } from "../db";
 import { teamDocs } from "../db/schema";
 import { BadRequestError } from "../errors";
 import { sanitizeTeam, type RunState, type TeamSpec } from "./types";
+import { uid } from "../auth/current";
 
 export type DocKind = "team" | "run";
 
@@ -46,9 +47,10 @@ const usableRun = (r: RunState | null): r is RunState => Boolean(r && typeof r.i
 
 export async function listTeamStore(): Promise<{ teams: TeamSpec[]; runs: RunState[] }> {
   const db = await getDb();
+  const user = await uid();
   const [teamRows, runRows] = await Promise.all([
-    db.select().from(teamDocs).where(eq(teamDocs.kind, "team")).orderBy(asc(teamDocs.sortAt), asc(teamDocs.id)),
-    db.select().from(teamDocs).where(eq(teamDocs.kind, "run")).orderBy(desc(teamDocs.sortAt), desc(teamDocs.id)).limit(RUNS_RETURNED),
+    db.select().from(teamDocs).where(and(eq(teamDocs.userId, user), eq(teamDocs.kind, "team"))).orderBy(asc(teamDocs.sortAt), asc(teamDocs.id)),
+    db.select().from(teamDocs).where(and(eq(teamDocs.userId, user), eq(teamDocs.kind, "run"))).orderBy(desc(teamDocs.sortAt), desc(teamDocs.id)).limit(RUNS_RETURNED),
   ]);
   return {
     teams: teamRows.map((r) => sanitizeTeam(parse(r.docJson))).filter((t): t is TeamSpec => t !== null),
@@ -78,11 +80,11 @@ export async function saveTeamDoc(kind: DocKind, raw: unknown): Promise<string> 
   if (Buffer.byteLength(docJson) > MAX_DOC_BYTES) throw new BadRequestError("That is too large to save.");
   const db = await getDb();
   // sort_at is set once: editing a team must not move it in the list.
-  await db.insert(teamDocs).values({ kind, id, docJson, sortAt }).onConflictDoUpdate({ target: [teamDocs.kind, teamDocs.id], set: { docJson } });
+  await db.insert(teamDocs).values({ kind, id, docJson, sortAt, userId: await uid() }).onConflictDoUpdate({ target: [teamDocs.userId, teamDocs.kind, teamDocs.id], set: { docJson } });
   return id;
 }
 
 export async function deleteTeamDoc(kind: DocKind, id: string): Promise<void> {
   const db = await getDb();
-  await db.delete(teamDocs).where(and(eq(teamDocs.kind, kind), eq(teamDocs.id, id)));
+  await db.delete(teamDocs).where(and(eq(teamDocs.userId, await uid()), eq(teamDocs.kind, kind), eq(teamDocs.id, id)));
 }

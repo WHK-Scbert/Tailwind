@@ -4,7 +4,7 @@ import cron, { type ScheduledTask } from "node-cron";
 import { desc, gte } from "drizzle-orm";
 import { getDb } from "../db";
 import { marketBriefs, stockScores } from "../db/schema";
-import { listStocks } from "../queries";
+import { allStocks } from "../queries";
 import { getSettings } from "../settings";
 import { isMarketOpen, isWeekday, MARKET_TZ, nyToday } from "../market/hours";
 import { pruneOldQuotes, refreshCandles, refreshCompanyNews, refreshEarnings, refreshMarketNews, refreshQuote } from "../data/cache";
@@ -64,7 +64,7 @@ export async function startScheduler() {
 
   add("quotes", s.quotes, async () => {
     if (!isMarketOpen()) return;
-    const list = await listStocks();
+    const list = await allStocks();
     for (const st of list) await refreshQuote(st.id, st.ticker);
     return `refreshed ${list.length} quotes`;
   });
@@ -72,7 +72,7 @@ export async function startScheduler() {
     if (!isMarketOpen()) return;
     await refreshMarketNews();
     let rescored = 0;
-    for (const st of await listStocks()) {
+    for (const st of await allStocks()) {
       const added = await refreshCompanyNews(st.id, st.ticker);
       // New company news triggers a card re-score (spec 6.1), unless over budget.
       if (added > 0 && aiConfigured() && !(await overBudget())) {
@@ -84,12 +84,12 @@ export async function startScheduler() {
   });
   add("candles", s.candles, async () => {
     if (!isWeekday()) return;
-    for (const st of await listStocks()) await refreshCandles(st.id, st.ticker);
+    for (const st of await allStocks()) await refreshCandles(st.id, st.ticker);
     await pruneOldQuotes();
     return "candles refreshed";
   });
   add("earnings", s.earnings, async () => {
-    for (const st of await listStocks()) {
+    for (const st of await allStocks()) {
       await refreshEarnings(st.id, st.ticker);
       await refreshProfileIfOld(st.id, st.ticker, st.profileFetchedAt);
     }

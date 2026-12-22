@@ -1,6 +1,9 @@
-// Landing page (spec 3.1). Renders only from the database: no provider or Claude calls.
+// Front page. A visitor sees the public landing page. A signed-in account sees its portfolio (spec 3.1),
+// which renders only from the database: no provider or Claude calls.
 import { BriefPanel } from "@/components/BriefPanel";
 import { HomeHero } from "@/components/HomeHero";
+import { Landing } from "@/components/Landing";
+import { userIdOrNull } from "@/lib/auth/current";
 import { PortfolioGrid } from "@/components/PortfolioGrid";
 import { aiConfigured } from "@/lib/ai/client";
 import { dataMode } from "@/lib/data/composite";
@@ -10,6 +13,7 @@ import { lastDataUpdate, latestBrief, portfolio } from "@/lib/queries";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
+  if ((await userIdOrNull()) === null) return <Landing />;
   const [brief, items, updated] = await Promise.all([latestBrief(), portfolio(), lastDataUpdate()]);
   const configured = aiConfigured();
   return (

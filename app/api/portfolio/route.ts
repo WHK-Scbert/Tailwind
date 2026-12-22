@@ -32,12 +32,19 @@ export async function PATCH(req: Request) {
   if (!Array.isArray(order)) return apiError("bad_request", "Send { order: [tickers] }.", 400);
   try {
     const { getDb } = await import("@/lib/db");
-    const { stocks } = await import("@/lib/db/schema");
-    const { eq } = await import("drizzle-orm");
+    const { stocks, userStocks } = await import("@/lib/db/schema");
+    const { and, eq } = await import("drizzle-orm");
+    const { uid } = await import("@/lib/auth/current");
+    const { listStocks } = await import("@/lib/queries");
     const db = await getDb();
+    const user = await uid();
+    const mine = new Map((await listStocks()).map((s) => [s.ticker, s.id]));
     await db.transaction(async (tx) => {
-      for (const [i, t] of order.entries()) {
-        await tx.update(stocks).set({ sortOrder: i + 1 }).where(eq(stocks.ticker, String(t).toUpperCase()));
+      for (const [i, t] of order.slice(0, 500).entries()) {
+        const id = mine.get(String(t).toUpperCase());
+        if (!id) continue;
+        if (user) await tx.update(userStocks).set({ sortOrder: i + 1 }).where(and(eq(userStocks.userId, user), eq(userStocks.stockId, id)));
+        else await tx.update(stocks).set({ sortOrder: i + 1 }).where(eq(stocks.id, id));
       }
     });
     return NextResponse.json({ ok: true });

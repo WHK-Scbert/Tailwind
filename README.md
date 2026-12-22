@@ -36,8 +36,8 @@ The key is read only on the server and never sent to the browser.
 | `ANTHROPIC_USE_PROFILE` | Optional | Set to `1` to use an `ant auth login` sign-in on your own computer instead of a key. |
 | `DATABASE_URL` | On Vercel | A Neon connection string (`postgresql://...`) keeps the data in Neon. Anything else, or nothing, uses a local Postgres folder (default `data/market-pulse.pglite`). |
 | `MONTHLY_AI_BUDGET_USD` | Optional | Monthly cap for estimated Claude cost (default 15). Can be changed in Settings. |
-| `APP_PASSWORD` | On Vercel | The browser asks for this password (any user name) before showing anything. |
-| `ALLOW_PUBLIC` | Optional | `1` lets a Vercel deployment run with no password. Anyone with the link can then spend your Claude key. |
+| `APP_PASSWORD` | On Vercel | The owner code. Sign up, open Plans, choose "I run this site" and enter it: your account becomes the owner (no limits, settings, costs, accounts). |
+| `SESSION_SECRET` | Optional | Signs the sign-in cookie. Unset: derived from the database connection string. |
 | `MARKET_DATA_PROVIDER` | Optional | Unset: Yahoo Finance. `finnhub`: Finnhub and Twelve Data (needs both keys below). `fixture`: offline sample data. |
 | `FINNHUB_API_KEY`, `TWELVEDATA_API_KEY` | Optional | Only for `MARKET_DATA_PROVIDER=finnhub`. |
 | `ENABLE_SCHEDULER` | Optional | `true` runs the cron jobs inside `npm run dev` / `npm start`. |
@@ -79,7 +79,7 @@ Runs are protected by a second password, `TEAM_PASSWORD`. When it is set, the pa
 vercel --prod
 ```
 
-Then add `ANTHROPIC_API_KEY` and `APP_PASSWORD` as above and redeploy. Until `APP_PASSWORD` is set the deployment shows a "locked" message instead of the app.
+Then add `ANTHROPIC_API_KEY` and `APP_PASSWORD` as above and redeploy. Anyone can then create an account on the Free plan. Sign up yourself and enter `APP_PASSWORD` on the Plans page to become the owner.
 
 Limits on Vercel:
 
@@ -230,7 +230,7 @@ lib/scoring/        technical, exposure and composite scoring
 lib/indicators.ts   SMA, EMA, RSI, MACD, Bollinger bands, support/resistance
 lib/ai/             Claude client, prompts, schemas, jobs, budget
 lib/team/           agent teams: shared types, engine, request helpers
-proxy.ts            password gate
+proxy.ts            sign-in wall
 lib/jobs/           scheduler
 scripts/            CLI scripts (migrate, seed, fetch-ticker, jobs, demo)
 tests/              unit tests

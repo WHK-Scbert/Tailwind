@@ -6,6 +6,7 @@ import { apiError, handleError, isUniqueViolation, readJson } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { factors } from "@/lib/db/schema";
 import { allFactors } from "@/lib/queries";
+import { requireOwner } from "@/lib/auth/users";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,8 @@ export async function POST(req: Request) {
   if (!parsed.success) return apiError("bad_request", parsed.error.issues.map((i) => i.message).join("; "), 400);
   const b = parsed.data;
   try {
+    // Factors are shared by every account's scores.
+    await requireOwner();
     const db = await getDb();
     if (b.action === "add") {
       const clash = (await allFactors()).find((f) => f.name.toLowerCase() === b.name.toLowerCase());

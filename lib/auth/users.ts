@@ -1,0 +1,307 @@
+// Accounts: sign up, sign in, plans and the daily Claude allowance. Server only.
+import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import { and, asc, eq, gte, sql } from "drizzle-orm";
+import { getDb } from "../db";
+import { holdings, priceAlerts, stocks, teamDocs, userStocks, userUsage, users } from "../db/schema";
+import { BadRequestError } from "../errors";
+import { nyToday } from "../market/hours";
+import { PLANS, isPlanId, planOf, type Plan, type PlanId } from "../plans";
+import { getRaw, setRaw } from "../settings";
+import { AuthRequiredError, ForbiddenError, uid, userIdOrNull } from "./current";
+
+const scrypt = promisify(scryptCb) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
+
+export class PlanLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PlanLimitError";
+  }
+}
+
+export type UserRow = typeof users.$inferSelect;
+
+/** What the browser may know about an account. */
+export interface Account {
+  id: number;
+  email: string;
+  name: string;
+  plan: PlanId;
+  requestedPlan: PlanId | null;
+  createdAt: string;
+}
+
+const toAccount = (u: UserRow): Account => ({
+  id: u.id,
+  email: u.email,
+  name: u.name,
+  plan: planOf(u.plan).id,
+  requestedPlan: isPlanId(u.requestedPlan) ? u.requestedPlan : null,
+  createdAt: u.createdAt,
+});
+
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+export const PASSWORD_MIN = 8;
+const PASSWORD_MAX = 200;
+/** New accounts allowed in any 24 hours, across the site. Sign-up has no email check, so this caps a flood. */
+const SIGNUPS_PER_DAY = 300;
+const LOCK_AFTER = 8;
+const LOCK_MINUTES = 15;
+const LEGACY_FLAG = "legacy_data_owner";
+
+export function normalizeEmail(raw: unknown): string {
+  const email = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (!EMAIL_RE.test(email) || email.length > 254) throw new BadRequestError("Enter a valid email address.");
+  return email;
+}
+
+function checkPassword(raw: unknown): string {
+  if (typeof raw !== "string" || raw.length < PASSWORD_MIN) throw new BadRequestError(`Use a password of at least ${PASSWORD_MIN} characters.`);
+  if (raw.length > PASSWORD_MAX) throw new BadRequestError("That password is too long.");
+  return raw;
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await scrypt(password, salt, 64);
+  return `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
+}
+
+export async function passwordMatches(password: string, stored: string): Promise<boolean> {
+  const [scheme, salt, hash] = stored.split("$");
+  if (scheme !== "scrypt" || !salt || !hash) return false;
+  const want = Buffer.from(hash, "base64");
+  const got = await scrypt(password, Buffer.from(salt, "base64"), want.length);
+  return timingSafeEqual(got, want);
+}
+
+/** True when sign-ups need no owner code to become the owner: a local install with no APP_PASSWORD. */
+const localInstall = () => !process.env.VERCEL && !process.env.APP_PASSWORD;
+
+export async function createUser(input: { email?: unknown; password?: unknown; name?: unknown }): Promise<Account> {
+  const email = normalizeEmail(input.email);
+  const password = checkPassword(input.password);
+  const name = (typeof input.name === "string" ? input.name.trim() : "").slice(0, 60) || email.split("@")[0];
+  const db = await getDb();
+  const since = new Date(Date.now() - 86400_000).toISOString();
+  const [{ n }] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(users).where(gte(users.createdAt, since));
+  if (n >= SIGNUPS_PER_DAY) throw new BadRequestError("Sign-ups are paused for today. Try again tomorrow.");
+  const [{ total }] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(users);
+  const [row] = await db
+    .insert(users)
+    .values({ email, name, passwordHash: await hashPassword(password), plan: "free", createdAt: new Date().toISOString(), lastLoginAt: new Date().toISOString() })
+    .onConflictDoNothing({ target: users.email })
+    .returning();
+  if (!row) throw new BadRequestError("There is already an account with that email. Sign in instead.");
+  // On your own computer the first account runs the place.
+  if (total === 0 && localInstall()) return makeOwner(row.id);
+  return toAccount(row);
+}
+
+export async function signIn(input: { email?: unknown; password?: unknown }): Promise<Account> {
+  const wrong = new BadRequestError("That email and password do not match.");
+  let email: string;
+  try {
+    email = normalizeEmail(input.email);
+  } catch {
+    throw wrong;
+  }
+  const password = typeof input.password === "string" ? input.password.slice(0, PASSWORD_MAX) : "";
+  const db = await getDb();
+  const [u] = await db.select().from(users).where(eq(users.email, email));
+  if (!u) {
+    // Spend the same time as a real check, so the reply does not reveal which emails have accounts.
+    await hashPassword(password);
+    throw wrong;
+  }
+  if (u.lockedUntil && u.lockedUntil > new Date().toISOString()) throw new BadRequestError(`Too many wrong passwords. Try again in ${LOCK_MINUTES} minutes.`);
+  if (!(await passwordMatches(password, u.passwordHash))) {
+    const failed = u.failedLogins + 1;
+    const lock = failed >= LOCK_AFTER;
+    await db
+      .update(users)
+      .set({ failedLogins: lock ? 0 : failed, lockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : u.lockedUntil })
+      .where(eq(users.id, u.id));
+    throw wrong;
+  }
+  await db.update(users).set({ failedLogins: 0, lockedUntil: null, lastLoginAt: new Date().toISOString() }).where(eq(users.id, u.id));
+  return toAccount(u);
+}
+
+export async function accountById(id: number): Promise<Account | null> {
+  if (!id) return null;
+  const [u] = await (await getDb()).select().from(users).where(eq(users.id, id));
+  return u ? toAccount(u) : null;
+}
+
+/** The signed-in account, or null on a public page and outside a request. */
+export async function currentAccount(): Promise<Account | null> {
+  const id = await userIdOrNull();
+  return id ? accountById(id) : null;
+}
+
+/** The plan in force for this request. Outside a request (jobs, tests): no limits. */
+export async function currentPlan(): Promise<Plan> {
+  const id = await uid();
+  if (!id) return PLANS.owner;
+  const a = await accountById(id);
+  if (!a) throw new AuthRequiredError();
+  return PLANS[a.plan];
+}
+
+export async function isOwner(): Promise<boolean> {
+  return (await currentPlan()).id === "owner";
+}
+
+export async function requireOwner(): Promise<void> {
+  if (!(await isOwner())) throw new ForbiddenError();
+}
+
+// ---------- plan limits ----------
+
+export async function aiUsedToday(userId: number): Promise<number> {
+  const [row] = await (await getDb())
+    .select({ n: userUsage.aiCount })
+    .from(userUsage)
+    .where(and(eq(userUsage.userId, userId), eq(userUsage.day, nyToday())));
+  return row?.n ?? 0;
+}
+
+/**
+ * Count one Claude request against the signed-in account's daily allowance.
+ * Throws PlanLimitError when the allowance is used up. Does nothing outside a request.
+ */
+export async function chargeAiRequest(): Promise<void> {
+  const id = await uid();
+  if (!id) return;
+  const plan = await currentPlan();
+  const day = nyToday();
+  const db = await getDb();
+  const [row] = await db
+    .insert(userUsage)
+    .values({ userId: id, day, aiCount: 1 })
+    .onConflictDoUpdate({ target: [userUsage.userId, userUsage.day], set: { aiCount: sql`${userUsage.aiCount} + 1` } })
+    .returning({ n: userUsage.aiCount });
+  if ((row?.n ?? 1) > plan.aiPerDay) {
+    throw new PlanLimitError(`You have used today's ${plan.aiPerDay} AI requests on the ${plan.name} plan. They reset at midnight New York time. See Plans for a higher limit.`);
+  }
+}
+
+/** Throws when the signed-in account's watchlist is full. */
+export async function assertStockRoom(): Promise<void> {
+  const id = await uid();
+  if (!id) return;
+  const plan = await currentPlan();
+  const [{ n }] = await (await getDb()).select({ n: sql<number>`count(*)`.mapWith(Number) }).from(userStocks).where(eq(userStocks.userId, id));
+  if (n >= plan.stocks) throw new PlanLimitError(`The ${plan.name} plan holds ${plan.stocks} stocks. Remove one, or see Plans for more room.`);
+}
+
+export async function requireAgentTeam(): Promise<void> {
+  const plan = await currentPlan();
+  if (!plan.agentTeam) throw new PlanLimitError(`Agent teams are part of the Pro plan. You are on ${plan.name}.`);
+}
+
+// ---------- plan changes ----------
+
+export async function requestPlan(plan: unknown): Promise<Account> {
+  const id = await uid();
+  if (!id) throw new AuthRequiredError();
+  if (!isPlanId(plan) || plan === "owner") throw new BadRequestError("Choose Free, Plus or Pro.");
+  const db = await getDb();
+  const [u] = await db.select().from(users).where(eq(users.id, id));
+  if (!u) throw new AuthRequiredError();
+  // Moving down, or back to the current plan, needs nobody's approval.
+  const down = (PLANS[plan].priceUsd ?? 0) <= (planOf(u.plan).priceUsd ?? Infinity);
+  const set = down && u.plan !== "owner" ? { plan, requestedPlan: null } : { requestedPlan: plan === u.plan ? null : plan };
+  const [row] = await db.update(users).set(set).where(eq(users.id, id)).returning();
+  return toAccount(row);
+}
+
+/** The data stored before accounts existed (account 0) moves to the first owner. */
+async function claimLegacyData(ownerId: number): Promise<void> {
+  if (await getRaw<number>(LEGACY_FLAG)) return;
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    const list = await tx.select({ id: stocks.id, sortOrder: stocks.sortOrder, addedAt: stocks.addedAt }).from(stocks).orderBy(asc(stocks.sortOrder), asc(stocks.id));
+    if (list.length) {
+      await tx
+        .insert(userStocks)
+        .values(list.map((s) => ({ userId: ownerId, stockId: s.id, sortOrder: s.sortOrder, addedAt: s.addedAt })))
+        .onConflictDoNothing();
+    }
+    await tx.update(holdings).set({ userId: ownerId }).where(eq(holdings.userId, 0));
+    await tx.update(priceAlerts).set({ userId: ownerId }).where(eq(priceAlerts.userId, 0));
+    await tx.update(teamDocs).set({ userId: ownerId }).where(eq(teamDocs.userId, 0));
+  });
+  await setRaw(LEGACY_FLAG, ownerId);
+}
+
+/** True once the first owner has taken over the data stored before accounts existed. */
+export async function legacyClaimed(): Promise<boolean> {
+  return Boolean(await getRaw<number>(LEGACY_FLAG));
+}
+
+async function makeOwner(id: number): Promise<Account> {
+  const [row] = await (await getDb()).update(users).set({ plan: "owner", requestedPlan: null }).where(eq(users.id, id)).returning();
+  await claimLegacyData(id);
+  return toAccount(row);
+}
+
+/**
+ * The owner code is APP_PASSWORD, the password that used to guard the whole site.
+ * Whoever enters it becomes an owner: no limits, and access to settings and accounts.
+ */
+export async function redeemOwnerCode(code: unknown): Promise<Account> {
+  const id = await uid();
+  if (!id) throw new AuthRequiredError();
+  const db = await getDb();
+  const [u] = await db.select().from(users).where(eq(users.id, id));
+  if (!u) throw new AuthRequiredError();
+  if (u.lockedUntil && u.lockedUntil > new Date().toISOString()) throw new BadRequestError(`Too many wrong codes. Try again in ${LOCK_MINUTES} minutes.`);
+  const expected = process.env.APP_PASSWORD;
+  const given = typeof code === "string" ? code : "";
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  if (!expected || !given || !timingSafeEqual(digest(given), digest(expected))) {
+    const failed = u.failedLogins + 1;
+    const lock = failed >= LOCK_AFTER;
+    await db
+      .update(users)
+      .set({ failedLogins: lock ? 0 : failed, lockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : u.lockedUntil })
+      .where(eq(users.id, id));
+    throw new BadRequestError("That code is not right.");
+  }
+  await db.update(users).set({ failedLogins: 0, lockedUntil: null }).where(eq(users.id, id));
+  return makeOwner(id);
+}
+
+// ---------- owner: accounts ----------
+
+export interface AccountRow extends Account {
+  lastLoginAt: string | null;
+  stocks: number;
+  aiToday: number;
+}
+
+export async function listAccounts(): Promise<AccountRow[]> {
+  await requireOwner();
+  const db = await getDb();
+  const day = nyToday();
+  const [rows, counts, usage] = await Promise.all([
+    db.select().from(users).orderBy(asc(users.id)).limit(500),
+    db.select({ userId: userStocks.userId, n: sql<number>`count(*)`.mapWith(Number) }).from(userStocks).groupBy(userStocks.userId),
+    db.select({ userId: userUsage.userId, n: userUsage.aiCount }).from(userUsage).where(eq(userUsage.day, day)),
+  ]);
+  const stockCount = new Map(counts.map((c) => [c.userId, c.n]));
+  const used = new Map(usage.map((c) => [c.userId, c.n]));
+  return rows.map((u) => ({ ...toAccount(u), lastLoginAt: u.lastLoginAt, stocks: stockCount.get(u.id) ?? 0, aiToday: used.get(u.id) ?? 0 }));
+}
+
+export async function setAccountPlan(userId: unknown, plan: unknown): Promise<void> {
+  await requireOwner();
+  const id = Number(userId);
+  if (!Number.isInteger(id) || id <= 0) throw new BadRequestError("Send the account id.");
+  if (!isPlanId(plan)) throw new BadRequestError("Unknown plan.");
+  if (id === (await uid()) && plan !== "owner") throw new BadRequestError("You cannot remove your own owner access.");
+  const [row] = await (await getDb()).update(users).set({ plan, requestedPlan: null }).where(eq(users.id, id)).returning({ id: users.id });
+  if (!row) throw new BadRequestError("No such account.");
+}

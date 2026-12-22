@@ -1,6 +1,6 @@
 // View models shared by API routes and server-rendered pages.
 import { latestQuote, loadCandles, loadCompanyNews, loadEarnings, getStockByTicker } from "./data/cache";
-import { exposuresFor, isScoreStale, latestAnalysis, latestScore, scoreHistory } from "./queries";
+import { exposuresFor, isScoreStale, latestAnalysis, latestScore, scoreHistory, watches } from "./queries";
 import { indicatorReads, snapshotFromCandles, technicalScore } from "./scoring/technical";
 import { bollinger, macd, rsi, sma } from "./indicators";
 
@@ -10,7 +10,7 @@ export type Range = keyof typeof RANGES;
 
 export async function stockView(ticker: string) {
   const stock = await getStockByTicker(ticker);
-  if (!stock) return null;
+  if (!stock || !(await watches(stock.id))) return null;
   const [quote, score, exposures, history] = await Promise.all([latestQuote(stock.id), latestScore(stock.id), exposuresFor(stock.id), scoreHistory(stock.id)]);
   let evidence: Record<string, unknown> = {};
   try {

@@ -1,11 +1,12 @@
 // Dip Finder, earnings calendar, price alerts and holdings. Everything here reads and writes
 // the database only: no provider or Claude calls. Server only.
-import { asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { candles, earnings, earningsCalendar, holdings, priceAlerts, quotes, stocks } from "./db/schema";
 import { trendRead, type TrendRead } from "./dips";
 import { BadRequestError } from "./errors";
-import { listStocks, type StockRow } from "./queries";
+import { listStocks, type StockRow, watches } from "./queries";
+import { uid } from "./auth/current";
 
 /** Latest stored price per stock id, in one query. */
 export async function latestPrices(): Promise<Map<number, { price: number; changePct: number; fetchedAt: string }>> {
@@ -89,7 +90,8 @@ export interface AlertView {
 /** Lists alerts and marks any whose level the stored price has now passed. */
 export async function listAlerts(): Promise<AlertView[]> {
   const db = await getDb();
-  const [rows, prices, list] = await Promise.all([db.select().from(priceAlerts).orderBy(desc(priceAlerts.id)), latestPrices(), listStocks()]);
+  const user = await uid();
+  const [rows, prices, list] = await Promise.all([db.select().from(priceAlerts).where(eq(priceAlerts.userId, user)).orderBy(desc(priceAlerts.id)), latestPrices(), listStocks()]);
   const tickerBy = new Map(list.map((s) => [s.id, s.ticker]));
   const now = new Date().toISOString();
   const newly: number[] = [];
@@ -125,14 +127,15 @@ export async function createAlert(stockId: number, input: { direction?: unknown;
   if (!Number.isFinite(price) || price <= 0 || price > 1e7) throw new BadRequestError("Enter a price above zero.");
   if (input.direction !== "above" && input.direction !== "below") throw new BadRequestError('direction must be "above" or "below".');
   const db = await getDb();
-  const [{ n }] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(priceAlerts);
+  const user = await uid();
+  const [{ n }] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(priceAlerts).where(eq(priceAlerts.userId, user));
   if (n >= 200) throw new BadRequestError("There are already 200 alerts. Delete some first.");
   const note = typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 140) : null;
-  await db.insert(priceAlerts).values({ stockId, direction: input.direction, price, note, createdAt: new Date().toISOString() });
+  await db.insert(priceAlerts).values({ stockId, direction: input.direction, price, note, createdAt: new Date().toISOString(), userId: user });
 }
 
 export async function deleteAlert(id: number) {
-  await (await getDb()).delete(priceAlerts).where(eq(priceAlerts.id, id));
+  await (await getDb()).delete(priceAlerts).where(and(eq(priceAlerts.id, id), eq(priceAlerts.userId, await uid())));
 }
 
 // ---------- holdings ----------
@@ -163,7 +166,8 @@ export interface HoldingsView {
 
 export async function holdingsView(): Promise<HoldingsView> {
   const db = await getDb();
-  const [list, held, prices] = await Promise.all([listStocks(), db.select().from(holdings), latestPrices()]);
+  const user = await uid();
+  const [list, held, prices] = await Promise.all([listStocks(), db.select().from(holdings).where(eq(holdings.userId, user)), latestPrices()]);
   const heldBy = new Map(held.map((h) => [h.stockId, h]));
   const rows: HoldingRow[] = list.map((s) => {
     const h = heldBy.get(s.id);
@@ -222,18 +226,19 @@ export async function saveHolding(stockId: number, input: { shares?: unknown; av
   const avgCost = raw === null || raw === undefined || raw === "" ? null : Number(raw);
   if (avgCost !== null && (!Number.isFinite(avgCost) || avgCost < 0 || avgCost > 1e7)) throw new BadRequestError("Average cost must be zero or more.");
   const db = await getDb();
+  const user = await uid();
   if (shares === 0) {
-    await db.delete(holdings).where(eq(holdings.stockId, stockId));
+    await db.delete(holdings).where(and(eq(holdings.stockId, stockId), eq(holdings.userId, user)));
     return;
   }
   const updatedAt = new Date().toISOString();
-  await db.insert(holdings).values({ stockId, shares, avgCost, updatedAt }).onConflictDoUpdate({ target: holdings.stockId, set: { shares, avgCost, updatedAt } });
+  await db.insert(holdings).values({ stockId, shares, avgCost, updatedAt, userId: user }).onConflictDoUpdate({ target: [holdings.userId, holdings.stockId], set: { shares, avgCost, updatedAt } });
 }
 
 /** Stock rows by ticker, for routes that take a ticker in the body. */
 export async function stockIdFor(ticker: unknown): Promise<number> {
   if (typeof ticker !== "string" || !ticker.trim()) throw new BadRequestError("Send a ticker.");
   const [row] = await (await getDb()).select({ id: stocks.id }).from(stocks).where(eq(stocks.ticker, ticker.trim().toUpperCase()));
-  if (!row) throw new BadRequestError(`${ticker} is not in the portfolio. Add it first.`);
+  if (!row || !(await watches(row.id))) throw new BadRequestError(`${ticker} is not in the portfolio. Add it first.`);
   return row.id;
 }

@@ -3,6 +3,7 @@
 // It describes; it does not tell the user what to buy or sell.
 import { z } from "zod";
 import { getDoc, putDoc } from "../../data/docCache";
+import { uid } from "../../auth/current";
 import type { PortfolioReview, StoredPortfolioReview } from "../../insights/types";
 import { assertBudget } from "../budget";
 import { runStructured } from "../client";
@@ -52,8 +53,14 @@ Fields:
 
 Return exactly one JSON object that matches the schema.`;
 
+/** One review per account. Account 0 (data from before accounts) keeps the old key. */
+async function reviewKey() {
+  const user = await uid();
+  return user ? `user-${user}` : "latest";
+}
+
 export async function storedPortfolioReview(): Promise<StoredPortfolioReview | null> {
-  return (await getDoc<StoredPortfolioReview>("portfolio_review", "latest"))?.data ?? null;
+  return (await getDoc<StoredPortfolioReview>("portfolio_review", await reviewKey()))?.data ?? null;
 }
 
 export async function runPortfolioReview(holdings: ReviewHolding[], totals: { value: number; gainPct: number | null }, opts: { confirm?: boolean } = {}): Promise<StoredPortfolioReview> {
@@ -79,6 +86,6 @@ export async function runPortfolioReview(holdings: ReviewHolding[], totals: { va
     },
   });
   const doc: StoredPortfolioReview = { content: res.data, model: res.model, runAt: new Date().toISOString() };
-  await putDoc("portfolio_review", "latest", doc);
+  await putDoc("portfolio_review", await reviewKey(), doc);
   return doc;
 }

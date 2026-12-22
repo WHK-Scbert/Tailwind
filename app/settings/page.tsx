@@ -9,10 +9,14 @@ import { dataSourceLabel } from "@/lib/data/composite";
 import { allFactors } from "@/lib/queries";
 import { getSettings } from "@/lib/settings";
 import { getDbHandle } from "@/lib/db";
+import { redirect } from "next/navigation";
+import { isOwner } from "@/lib/auth/users";
 
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
+  // Site settings and costs belong to the owner. Everyone else manages their account under Plans.
+  if (!(await isOwner())) redirect("/plans");
   const [s, u, factorList, db] = await Promise.all([getSettings(), usageSummary(), allFactors(), getDbHandle()]);
   return (
     <div className="space-y-5">

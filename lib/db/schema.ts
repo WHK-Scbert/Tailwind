@@ -1,7 +1,7 @@
 // Drizzle schema for the Postgres database (spec section 7). Neon in production, PGlite locally.
 // A few columns were added beyond the spec, each marked "added":
 // they hold evidence links and stale markers the acceptance checks need.
-import { pgTable, text, integer, doublePrecision, boolean, primaryKey, index } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, doublePrecision, boolean, primaryKey, index, uniqueIndex } from "drizzle-orm/pg-core";
 
 // Timestamps are ISO-8601 strings in TEXT columns, so they sort and compare as text.
 
@@ -173,12 +173,13 @@ export const settings = pgTable("settings", {
 export const teamDocs = pgTable(
   "team_docs",
   {
-    kind: text("kind").notNull(), // "team" | "run"
+    kind: text("kind").notNull(), // "team" | "run" | "strategy"
     id: text("id").notNull(),
     docJson: text("doc_json").notNull(),
     sortAt: text("sort_at").notNull(), // team: first saved; run: started
+    userId: integer("user_id").notNull().default(0), // added: the account it belongs to
   },
-  (t) => [primaryKey({ columns: [t.kind, t.id] })],
+  (t) => [uniqueIndex("team_docs_user_kind_id").on(t.userId, t.kind, t.id)],
 );
 
 // added: fetched or generated documents kept between requests (SEC financial history,
@@ -195,12 +196,17 @@ export const docCache = pgTable(
 );
 
 // added: how many shares of a portfolio stock the user holds, and at what average cost.
-export const holdings = pgTable("holdings", {
-  stockId: integer("stock_id").primaryKey(),
-  shares: doublePrecision("shares").notNull(),
-  avgCost: doublePrecision("avg_cost"),
-  updatedAt: text("updated_at").notNull(),
-});
+export const holdings = pgTable(
+  "holdings",
+  {
+    stockId: integer("stock_id").notNull(),
+    shares: doublePrecision("shares").notNull(),
+    avgCost: doublePrecision("avg_cost"),
+    updatedAt: text("updated_at").notNull(),
+    userId: integer("user_id").notNull().default(0), // added: the account it belongs to
+  },
+  (t) => [uniqueIndex("holdings_user_stock").on(t.userId, t.stockId)],
+);
 
 // added: price alerts. triggered_at is set the first time the stored quote is seen past the level.
 export const priceAlerts = pgTable(
@@ -213,6 +219,45 @@ export const priceAlerts = pgTable(
     note: text("note"),
     createdAt: text("created_at").notNull(),
     triggeredAt: text("triggered_at"),
+    userId: integer("user_id").notNull().default(0), // added: the account it belongs to
   },
   (t) => [index("alerts_stock_idx").on(t.stockId)],
+);
+
+// added: accounts. Account id 0 is not a row: it stands for data stored before accounts existed,
+// and for tests, scripts and scheduled jobs, which see everything.
+export const users = pgTable("users", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  plan: text("plan").notNull().default("free"),
+  requestedPlan: text("requested_plan"),
+  createdAt: text("created_at").notNull(),
+  lastLoginAt: text("last_login_at"),
+  failedLogins: integer("failed_logins").notNull().default(0),
+  lockedUntil: text("locked_until"),
+});
+
+// added: which stocks are on each account's watchlist. The stock rows and their market data are shared.
+export const userStocks = pgTable(
+  "user_stocks",
+  {
+    userId: integer("user_id").notNull(),
+    stockId: integer("stock_id").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    addedAt: text("added_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.stockId] })],
+);
+
+// added: Claude requests per account per day (New York date), for the plan limit.
+export const userUsage = pgTable(
+  "user_usage",
+  {
+    userId: integer("user_id").notNull(),
+    day: text("day").notNull(),
+    aiCount: integer("ai_count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] })],
 );

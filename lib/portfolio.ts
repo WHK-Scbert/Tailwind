@@ -1,10 +1,12 @@
 // Add and remove stocks (spec 3.3). Adding fetches profile and history, proposes
 // exposures (stored straight away so the stock is usable; the modal lets you edit them),
 // and the first scoring pass runs from POST /api/stocks/[ticker]/score.
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { BadRequestError } from "./errors";
-import { analyses, candles, earnings, earningsCalendar, holdings, newsItems, priceAlerts, quotes, stockExposures, stockScores, stocks } from "./db/schema";
+import { analyses, candles, earnings, earningsCalendar, holdings, newsItems, priceAlerts, quotes, stockExposures, stockScores, stocks, userStocks } from "./db/schema";
+import { uid } from "./auth/current";
+import { assertStockRoom, legacyClaimed } from "./auth/users";
 import { getProvider } from "./data/composite";
 import { getStockByTicker, ingestTicker, refreshProfile, type IngestReport } from "./data/cache";
 import { proposeExposures, type ProposedExposure } from "./ai/jobs/exposures";
@@ -32,16 +34,19 @@ export async function addStock(rawTicker: string, opts: { confirm?: boolean } = 
   if (!TICKER_RE.test(ticker)) throw new BadRequestError(`"${rawTicker}" is not a valid ticker.`);
   const existing = await getStockByTicker(ticker);
   if (existing) {
+    // The stock and its market data are shared; adding it only puts it on this account's watchlist.
+    const added = await watch(existing.id);
     return {
       stockId: existing.id,
       ticker,
       name: existing.name,
-      existed: true,
+      existed: !added,
       ingest: null,
       exposures: (await exposuresFor(existing.id)).map((e) => ({ factor: e.factor, weight: e.weight, reason: e.reason ?? "" })),
       exposureSource: "existing",
     };
   }
+  await assertStockRoom();
   // Profile first: it confirms the symbol exists before anything is stored.
   const profile = await getProvider().getCompanyProfile(ticker);
   const db = await getDb();
@@ -64,6 +69,7 @@ export async function addStock(rawTicker: string, opts: { confirm?: boolean } = 
     .returning();
   if (!inserted) return addStock(ticker, opts);
   const row = inserted;
+  await watch(row.id);
   const ingest = await ingestTicker(row.id, ticker);
   let exposures: ProposedExposure[] = [];
   let exposureSource: AddStockResult["exposureSource"] = "heuristic";
@@ -82,10 +88,35 @@ export async function addStock(rawTicker: string, opts: { confirm?: boolean } = 
   return { stockId: row.id, ticker, name: row.name, existed: false, ingest, exposures, exposureSource, exposureError };
 }
 
+/** Put a stock on the signed-in account's watchlist. Returns false if it was already there (always false for account 0). */
+async function watch(stockId: number): Promise<boolean> {
+  const user = await uid();
+  if (!user) return false;
+  const db = await getDb();
+  const [have] = await db.select({ id: userStocks.stockId }).from(userStocks).where(and(eq(userStocks.userId, user), eq(userStocks.stockId, stockId)));
+  if (have) return false;
+  await assertStockRoom();
+  const [order] = await db.select({ m: sql<number>`coalesce(max(${userStocks.sortOrder}), 0)`.mapWith(Number) }).from(userStocks).where(eq(userStocks.userId, user));
+  await db.insert(userStocks).values({ userId: user, stockId, sortOrder: (order?.m ?? 0) + 1, addedAt: new Date().toISOString() }).onConflictDoNothing();
+  return true;
+}
+
 export async function removeStock(ticker: string): Promise<boolean> {
   const s = await getStockByTicker(ticker);
   if (!s) return false;
   const db = await getDb();
+  const user = await uid();
+  if (user) {
+    // Take it off this account's watchlist, with the account's own position and alerts.
+    const gone = await db.delete(userStocks).where(and(eq(userStocks.userId, user), eq(userStocks.stockId, s.id))).returning({ id: userStocks.stockId });
+    if (!gone.length) return false;
+    await db.delete(holdings).where(and(eq(holdings.userId, user), eq(holdings.stockId, s.id)));
+    await db.delete(priceAlerts).where(and(eq(priceAlerts.userId, user), eq(priceAlerts.stockId, s.id)));
+    // The shared market data goes only when nobody watches the stock any more. Until the owner has
+    // taken over the data from before accounts, a stock with no watcher may still be theirs.
+    const [left] = await db.select({ id: userStocks.userId }).from(userStocks).where(eq(userStocks.stockId, s.id)).limit(1);
+    if (left || !(await legacyClaimed())) return true;
+  }
   await db.transaction(async (tx) => {
     for (const t of [stockExposures, quotes, candles, earnings, earningsCalendar, stockScores, analyses, holdings, priceAlerts] as const) {
       await tx.delete(t).where(eq(t.stockId, s.id));

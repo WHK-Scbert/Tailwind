@@ -47,6 +47,17 @@ export function ErrorState({ err, onRetry, onConfirm }: { err: ApiErr; onRetry?:
       </div>
     );
   }
+  if (err.kind === "plan" || err.kind === "auth") {
+    return (
+      <div role="alert" className="rounded-xl border p-4 text-sm" style={{ borderColor: "color-mix(in srgb, var(--accent) 45%, transparent)", background: "color-mix(in srgb, var(--accent) 7%, transparent)" }}>
+        <p className="font-medium">{err.kind === "plan" ? "Plan limit reached" : "Signed out"}</p>
+        <p className="mt-1 text-fg2">{err.error}</p>
+        <a className="btn mt-2" href={err.kind === "plan" ? "/plans" : "/login"} style={{ color: "var(--text)" }}>
+          {err.kind === "plan" ? "See plans" : "Sign in"}
+        </a>
+      </div>
+    );
+  }
   return (
     <div role="alert" className="rounded-xl border p-4 text-sm" style={{ borderColor: "color-mix(in srgb, var(--neg-mid) 45%, transparent)", background: "color-mix(in srgb, var(--neg-mid) 7%, transparent)" }}>
       <p className="font-medium" style={{ color: "var(--neg-pale)" }}>

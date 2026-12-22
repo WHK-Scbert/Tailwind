@@ -1,0 +1,75 @@
+// Plans. Public: a visitor compares plans; a signed-in account sees its usage and changes plan here.
+import type { Metadata } from "next";
+import { eq, sql } from "drizzle-orm";
+import { AccountsTable, OwnerCodeForm } from "@/components/AccountPanels";
+import { PlanCards } from "@/components/PlanCards";
+import { aiUsedToday, currentAccount } from "@/lib/auth/users";
+import { getDb } from "@/lib/db";
+import { userStocks } from "@/lib/db/schema";
+import { PLANS } from "@/lib/plans";
+
+export const metadata: Metadata = { title: "Plans · Tailwind" };
+export const dynamic = "force-dynamic";
+
+function Meter({ label, used, limit }: { label: string; used: number; limit: number }) {
+  const unlimited = limit >= 100000;
+  const pct = unlimited ? 0 : Math.min(100, (used / limit) * 100);
+  return (
+    <div>
+      <p className="flex items-baseline justify-between text-sm">
+        <span className="text-fg2">{label}</span>
+        <span className="num">
+          {used} {unlimited ? "· no limit" : `of ${limit}`}
+        </span>
+      </p>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ background: "rgb(var(--ink) / 0.08)" }} role="img" aria-label={`${label}: ${used}${unlimited ? "" : ` of ${limit}`}`}>
+        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: pct >= 100 ? "var(--warn)" : "linear-gradient(90deg, var(--accent), var(--accent-2))" }} />
+      </div>
+    </div>
+  );
+}
+
+export default async function PlansPage() {
+  const account = await currentAccount();
+  let usage: { ai: number; stocks: number } | null = null;
+  if (account) {
+    const [[{ n }], ai] = await Promise.all([
+      (await getDb()).select({ n: sql<number>`count(*)`.mapWith(Number) }).from(userStocks).where(eq(userStocks.userId, account.id)),
+      aiUsedToday(account.id),
+    ]);
+    usage = { ai, stocks: n };
+  }
+  const plan = account ? PLANS[account.plan] : null;
+
+  return (
+    <div className="space-y-8">
+      <header className="mx-auto max-w-2xl pt-4 text-center">
+        <p className="eyebrow">Plans</p>
+        <h1 className="serif mt-3 text-4xl sm:text-5xl">Start free. Grow when your watchlist does.</h1>
+        <p className="mt-3 text-fg2">Every plan has the full chart workspace. Plans differ in how many stocks you follow and how much AI research you run each day.</p>
+      </header>
+
+      {account && plan && usage && (
+        <section className="card p-5" aria-labelledby="usage-h">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="usage-h" className="eyebrow">
+              Your account
+            </h2>
+            <p className="text-sm text-fg2">
+              {account.email} · <span className="font-medium text-fg">{plan.name} plan</span>
+            </p>
+          </div>
+          <div className="mt-4 grid gap-6 sm:grid-cols-2">
+            <Meter label="Stocks on your watchlist" used={usage.stocks} limit={plan.stocks} />
+            <Meter label="AI requests today (resets midnight New York)" used={usage.ai} limit={plan.aiPerDay} />
+          </div>
+        </section>
+      )}
+
+      <PlanCards account={account ? { plan: account.plan, requestedPlan: account.requestedPlan } : null} />
+
+      {account?.plan === "owner" && <AccountsTable />}
+      {account && account.plan !== "owner" && <OwnerCodeForm />}
+    </div>
+  );
+}

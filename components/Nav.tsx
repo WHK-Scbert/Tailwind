@@ -10,14 +10,15 @@ const LINKS = [
   { href: "/radar", label: "Radar", match: (p: string) => p.startsWith("/radar") },
   { href: "/chart", label: "Chart", match: (p: string) => p.startsWith("/chart") },
   { href: "/team", label: "Agent team", match: (p: string) => p.startsWith("/team") },
-  { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings") },
+  { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings"), ownerOnly: true },
 ];
 
-export function NavLinks() {
+/** Settings (site configuration and costs) is shown to the owner only. */
+export function NavLinks({ owner = false }: { owner?: boolean }) {
   const path = usePathname() ?? "/";
   return (
     <div className="flex min-w-0 items-center gap-1 overflow-x-auto text-sm [scrollbar-width:none]">
-      {LINKS.map((l) => {
+      {LINKS.filter((l) => owner || !("ownerOnly" in l)).map((l) => {
         const on = l.match(path);
         return (
           <Link

@@ -4,6 +4,7 @@ import { assertBudget } from "../ai/budget";
 import { AiNotConfiguredError, aiConfigured } from "../ai/client";
 import { BadRequestError } from "../errors";
 import { assertTeamAccess, TeamAccessError } from "./access";
+import { requireAgentTeam } from "../auth/users";
 import { TeamRefusalError, type TeamReports } from "./engine";
 import { sampleMode } from "./sample";
 import { LIMITS, sanitizeTeam, type StreamEvent, type TeamSpec } from "./types";
@@ -19,6 +20,7 @@ export interface TeamBody {
 
 /** Validates the parts every team request shares, and checks Claude is set up and within budget. */
 export async function readTeamBody(req: Request): Promise<TeamBody> {
+  await requireAgentTeam();
   assertTeamAccess(req);
   let raw: Record<string, unknown>;
   try {
