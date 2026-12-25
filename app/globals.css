@@ -864,14 +864,11 @@ body:has(.landing) {
   position: relative;
   width: 100vw;
   margin: -1.5rem 0 0 calc(50% - 50vw);
-  min-height: min(78vh, 680px);
+  min-height: min(94vh, 880px);
   display: grid;
-  place-items: center;
+  place-items: start center;
   overflow: hidden;
-  background:
-    radial-gradient(900px 420px at 50% 108%, rgba(124, 140, 255, 0.42), transparent 70%),
-    radial-gradient(600px 300px at 82% 20%, rgba(45, 212, 191, 0.12), transparent 70%),
-    #05070c;
+  background: #05070c;
   color: #fff;
 }
 @media (min-width: 640px) {
@@ -879,12 +876,11 @@ body:has(.landing) {
     margin-top: -2rem;
   }
 }
-.lp-hero-art {
+.lp-hole {
   position: absolute;
-  inset: auto 0 0 0;
+  inset: 0;
   width: 100%;
-  height: 44%;
-  opacity: 0.85;
+  height: 100%;
 }
 .lp-hero-in {
   position: relative;
@@ -893,7 +889,7 @@ body:has(.landing) {
   align-items: center;
   gap: 1.1rem;
   max-width: 62rem;
-  padding: 4rem 1.25rem 8rem;
+  padding: clamp(3rem, 8vh, 5.5rem) 1.25rem 0;
   text-align: center;
 }
 .lp-hero-in h1 {
@@ -1043,15 +1039,6 @@ body:has(.landing) {
 }
 
 /* ---------- Motion. Everything here is extra: with reduced motion, or in a browser without scroll timelines, the page is simply still. ---------- */
-.lp-hero-glow {
-  position: absolute;
-  inset: -20%;
-  background:
-    radial-gradient(38% 30% at 28% 62%, rgba(124, 140, 255, 0.28), transparent 70%),
-    radial-gradient(30% 26% at 74% 38%, rgba(45, 212, 191, 0.16), transparent 70%);
-  filter: blur(30px);
-  pointer-events: none;
-}
 .lp-cta {
   position: relative;
   overflow: hidden;
@@ -1074,14 +1061,6 @@ body:has(.landing) {
   transform-origin: bottom;
 }
 
-@keyframes lp-drift {
-  from {
-    transform: translate3d(-4%, 2%, 0) scale(1);
-  }
-  to {
-    transform: translate3d(5%, -3%, 0) scale(1.12);
-  }
-}
 @keyframes lp-wipe {
   from {
     clip-path: inset(0 100% 0 0);
@@ -1122,13 +1101,7 @@ body:has(.landing) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .lp-hero-glow {
-    animation: lp-drift 14s ease-in-out infinite alternate;
-  }
-  /* The hero line draws itself from left to right, then the words come up one after another. */
-  .lp-hero-art {
-    animation: lp-wipe 2.2s cubic-bezier(0.6, 0, 0.2, 1) 0.15s both;
-  }
+  /* The hero words come up one after another. */
   .lp-hero-in > * {
     animation: lp-up 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }

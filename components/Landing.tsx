@@ -5,6 +5,7 @@ import Link from "next/link";
 import { isCrypto } from "@/lib/asset";
 import type { LandingData, LandingMover, LandingNews } from "@/lib/landing";
 import { PUBLIC_PLANS } from "@/lib/plans";
+import { BlackHole } from "./BlackHole";
 import { LandingChart } from "./LandingChart";
 
 function ago(iso: string, now: number): string {
@@ -270,17 +271,7 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
   return (
     <div className="landing">
       <section className="lp-hero" aria-labelledby="hero-h">
-        <span className="lp-hero-glow" aria-hidden />
-        <svg className="lp-hero-art" viewBox="0 0 1440 520" preserveAspectRatio="none" aria-hidden>
-          <defs>
-            <linearGradient id="lp-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#7c8cff" stopOpacity="0.42" />
-              <stop offset="1" stopColor="#7c8cff" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path d="M0 430 L90 412 L170 424 L250 380 L330 396 L420 340 L500 356 L590 300 L680 322 L760 262 L850 282 L940 214 L1030 240 L1120 168 L1210 190 L1300 120 L1380 138 L1440 96 L1440 520 L0 520 Z" fill="url(#lp-fill)" />
-          <path d="M0 430 L90 412 L170 424 L250 380 L330 396 L420 340 L500 356 L590 300 L680 322 L760 262 L850 282 L940 214 L1030 240 L1120 168 L1210 190 L1300 120 L1380 138 L1440 96" fill="none" stroke="#a9b8ff" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        </svg>
+        <BlackHole />
         <div className="lp-hero-in">
           <h1 id="hero-h" className="display">
             See the whole market before you move
