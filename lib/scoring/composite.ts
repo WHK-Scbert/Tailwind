@@ -5,6 +5,14 @@ import { clampScore, roundHalfAway } from "./util";
 
 export const DEFAULT_WEIGHTS: CompositeWeights = { market_exposure: 0.3, technical: 0.25, news: 0.3, earnings: 0.15 };
 
+/** A cryptocurrency has no earnings: its earnings weight is shared out among the other three, in proportion. */
+export function weightsFor(crypto: boolean, w: CompositeWeights = DEFAULT_WEIGHTS): CompositeWeights {
+  const rest = w.market_exposure + w.technical + w.news;
+  if (!crypto || rest <= 0) return w;
+  const k = (rest + w.earnings) / rest;
+  return { market_exposure: w.market_exposure * k, technical: w.technical * k, news: w.news * k, earnings: 0 };
+}
+
 export function compositeOutlook(sub: SubScores, w: CompositeWeights = DEFAULT_WEIGHTS): { outlook: number; raw: number } {
   const raw = w.market_exposure * sub.market_exposure + w.technical * sub.technical + w.news * sub.news + w.earnings * sub.earnings;
   return { outlook: clampScore(roundHalfAway(raw)), raw };

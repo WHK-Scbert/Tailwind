@@ -1,6 +1,7 @@
 // Daily candles for the chart, for any ticker. A stock on the account's watchlist is read from the
 // database as before. Any other ticker comes from the data provider and is kept in doc_cache, so
 // opening the same chart again does not spend another provider call.
+import { validTicker } from "../asset";
 import { BadRequestError } from "../errors";
 import { getStockByTicker, loadCandles } from "../data/cache";
 import { getProvider } from "../data/composite";
@@ -9,7 +10,6 @@ import { ProviderError } from "../data/provider";
 import { watches } from "../queries";
 import { candleView } from "../views";
 
-export const CHART_TICKER_RE = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 
 const KIND = "chart_candles";
 const FRESH_MS = 6 * 3600_000;
@@ -37,7 +37,7 @@ const bar = (c: Bar): Bar => ({ date: c.date, open: c.open, high: c.high, low: c
 
 export async function chartCandles(rawTicker: string): Promise<ChartCandles> {
   const ticker = rawTicker.trim().toUpperCase();
-  if (!CHART_TICKER_RE.test(ticker)) throw new BadRequestError(`"${rawTicker}" is not a valid ticker.`);
+  if (!validTicker(ticker)) throw new BadRequestError(`"${rawTicker}" is not a valid ticker.`);
 
   const stock = await getStockByTicker(ticker);
   if (stock && (await watches(stock.id))) {

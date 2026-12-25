@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 
-const TABS = ["Analysis", "Chart", "Technicals", "Fundamentals", "Financials", "Valuation", "Earnings", "News", "Research", "Ask Claude"] as const;
-export type TabName = (typeof TABS)[number];
+const ALL_TABS = ["Analysis", "Chart", "Technicals", "Fundamentals", "Financials", "Valuation", "Earnings", "News", "Research", "Ask Claude"] as const;
+export type TabName = (typeof ALL_TABS)[number];
 
 /** Tabs whose panel stays mounted once opened, so its state (the chat so far) survives switching tabs. */
 const KEEP_MOUNTED: readonly TabName[] = ["Ask Claude", "Research"];
@@ -23,7 +23,9 @@ const ICONS: Record<TabName, React.ReactNode> = {
 };
 
 /** Accessible tabs (arrow keys move between tabs). Panels are rendered by the server and passed in. */
-export function StockTabs({ panels, counts }: { panels: Record<TabName, React.ReactNode>; counts?: Partial<Record<TabName, number>> }) {
+export function StockTabs({ panels, counts }: { panels: Partial<Record<TabName, React.ReactNode>>; counts?: Partial<Record<TabName, number>> }) {
+  // A tab with no panel is left out (a cryptocurrency has no financials or earnings).
+  const TABS = ALL_TABS.filter((t) => panels[t] !== undefined);
   const [tab, setTabState] = useState<TabName>("Analysis");
   const [opened, setOpened] = useState<ReadonlySet<TabName>>(new Set<TabName>(["Analysis"]));
   const setTab = (t: TabName) => {

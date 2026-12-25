@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ChartPage } from "@/components/chart/ChartPage";
 import { currentPlan } from "@/lib/auth/users";
-import { CHART_TICKER_RE } from "@/lib/chart/candles";
+import { validTicker } from "@/lib/asset";
 import { getStockByTicker } from "@/lib/data/cache";
 import { portfolio } from "@/lib/queries";
 
@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ ticker: s
 export default async function FullChartPage({ params }: { params: Promise<{ ticker: string }> }) {
   const { ticker: raw } = await params;
   const ticker = decodeURIComponent(raw).toUpperCase();
-  if (!CHART_TICKER_RE.test(ticker)) notFound();
+  if (!validTicker(ticker)) notFound();
   const [items, plan] = await Promise.all([portfolio(), currentPlan()]);
   const current = items.find((i) => i.stock.ticker === ticker);
   // Off the watchlist: the company name is known only when another account follows the stock.

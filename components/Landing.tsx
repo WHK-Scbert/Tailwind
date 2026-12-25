@@ -2,6 +2,7 @@
 // the database (lib/landing.ts): no provider or Claude calls. Every product specimen further down is a
 // drawing with invented companies and numbers, and says so.
 import Link from "next/link";
+import { isCrypto } from "@/lib/asset";
 import type { LandingData, LandingMover, LandingNews } from "@/lib/landing";
 import { PUBLIC_PLANS } from "@/lib/plans";
 import { LandingChart } from "./LandingChart";
@@ -83,11 +84,11 @@ function Spark({ closes }: { closes: number[] }) {
   );
 }
 
-function Trending({ items }: { items: LandingMover[] }) {
+function Trending({ id, title, items }: { id: string; title: string; items: LandingMover[] }) {
   return (
-    <section id="trending" aria-labelledby="trend-h" className="lp-section">
-      <h2 id="trend-h" className="lp-h2">
-        Stocks on Tailwind
+    <section id={id} aria-labelledby={`${id}-h`} className="lp-section">
+      <h2 id={`${id}-h`} className="lp-h2">
+        {title}
       </h2>
       <div className="lp-rail">
         {items.map((m) => (
@@ -116,7 +117,7 @@ function MoverList({ title, items, up }: { title: string; items: LandingMover[];
     <div>
       <h3 className="lp-h3">{title}</h3>
       {items.length === 0 ? (
-        <p className="py-6 text-sm text-fg2">{up ? "No stock closed higher on the last trading day." : "No stock closed lower on the last trading day."}</p>
+        <p className="py-6 text-sm text-fg2">{up ? "Nothing closed higher on the last trading day." : "Nothing closed lower on the last trading day."}</p>
       ) : (
         <ul>
           {items.map((m) => (
@@ -143,6 +144,7 @@ function MoverList({ title, items, up }: { title: string; items: LandingMover[];
 const SECTIONS: [string, string][] = [
   ["#summary", "Summary"],
   ["#trending", "Stocks"],
+  ["#crypto", "Crypto"],
   ["#movers", "Movers"],
   ["#news", "News"],
   ["#research", "Research"],
@@ -259,6 +261,8 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
     { label: "Agent research team", cells: PUBLIC_PLANS.map((p) => yes(p.agentTeam)) },
   ];
 
+  const coins = data.movers.filter((m) => isCrypto(m.ticker));
+  const shares = data.movers.filter((m) => !isCrypto(m.ticker));
   const gainers = data.movers.filter((m) => m.pct > 0).sort((x, y) => y.pct - x.pct).slice(0, 6);
   const losers = data.movers.filter((m) => m.pct < 0).sort((x, y) => x.pct - y.pct).slice(0, 6);
   const sample = data.symbols.some((x) => x.sample);
@@ -280,7 +284,7 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
           <h1 id="hero-h" className="display">
             See the whole market before you move
           </h1>
-          <p>Charts for any stock, with research that explains what is pushing the price.</p>
+          <p>Charts for any stock or cryptocurrency, with research that explains what is pushing the price.</p>
           <Link href="/signup" className="lp-cta">
             Get started for free
           </Link>
@@ -290,7 +294,7 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
 
       <div className="lp-sheet">
         <nav className="lp-tabs" aria-label="On this page">
-          {SECTIONS.map(([href, label]) => (
+          {SECTIONS.filter(([href]) => href !== "#crypto" || (!sample && coins.length > 0)).map(([href, label]) => (
             <a key={href} href={href}>
               {label}
             </a>
@@ -304,12 +308,13 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
           <LandingChart symbols={data.symbols} />
         </section>
 
-        {!sample && data.movers.length > 0 && <Trending items={data.movers.slice(0, 12)} />}
+        {!sample && shares.length > 0 && <Trending id="trending" title="Stocks on Tailwind" items={shares.slice(0, 12)} />}
+        {!sample && coins.length > 0 && <Trending id="crypto" title="Crypto" items={coins.slice(0, 12)} />}
 
         {!sample && data.movers.length > 1 && (
           <section id="movers" aria-label="Gainers and losers" className="lp-section grid gap-x-12 gap-y-10 md:grid-cols-2">
-            <MoverList title="Stock gainers" items={gainers} up />
-            <MoverList title="Stock losers" items={losers} up={false} />
+            <MoverList title="Gainers" items={gainers} up />
+            <MoverList title="Losers" items={losers} up={false} />
           </section>
         )}
 

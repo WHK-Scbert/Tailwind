@@ -6,7 +6,8 @@ import { newsItems, stockScores, stocks } from "../../db/schema";
 import { loadCandles, loadCompanyNews, loadEarnings } from "../../data/cache";
 import { nyToday } from "../../market/hours";
 import { currentFactorScoreMap, exposuresFor, latestScore } from "../../queries";
-import { compositeOutlook, outlookConfidence } from "../../scoring/composite";
+import { isCrypto } from "../../asset";
+import { compositeOutlook, outlookConfidence, weightsFor } from "../../scoring/composite";
 import { marketExposureScore, type ExposureResult } from "../../scoring/exposure";
 import { snapshotFromCandles, technicalScore, type TechnicalScore } from "../../scoring/technical";
 import { getSettings } from "../../settings";
@@ -93,7 +94,7 @@ export async function prepareCard(stockId: number): Promise<CardContext> {
 /** Store a validated Claude result as the stock's new score. */
 export async function saveCard(ctx: CardContext, d: StockCardScore, model: string, hash = ctx.hash): Promise<number> {
   const db = await getDb();
-  const w = (await getSettings()).compositeWeights;
+  const w = weightsFor(isCrypto(ctx.stock.ticker), (await getSettings()).compositeWeights);
   const sub = { market_exposure: ctx.exposure.score, technical: ctx.tech.score, news: d.news_score, earnings: d.earnings_score };
   const { outlook } = compositeOutlook(sub, w);
   const confidence = outlookConfidence(sub, { newsCount: ctx.news.length, missingTechnicalHistory: ctx.tech.missingHistory });
@@ -149,7 +150,7 @@ export async function markCardStale(ctx: CardContext, reason: string): Promise<n
     await db.update(stockScores).set({ staleReason: reason }).where(eq(stockScores.id, prev.id));
     return prev.id;
   }
-  const w = (await getSettings()).compositeWeights;
+  const w = weightsFor(isCrypto(ctx.stock.ticker), (await getSettings()).compositeWeights);
   const sub = { market_exposure: ctx.exposure.score, technical: ctx.tech.score, news: 0, earnings: 0 };
   const { outlook } = compositeOutlook(sub, w);
   const [row] = await db

@@ -1,6 +1,7 @@
 "use client";
 // The full chart page: the workspace fills the window under the site header, with a watchlist of
 // the portfolio on the right and a symbol switcher (click the ticker, or just start typing one).
+import { validTicker } from "@/lib/asset";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -173,7 +174,6 @@ interface SymbolRow {
   changePct?: number | null;
 }
 
-const TICKER_RE = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 
 function SymbolSearch({ initial, watchlist, current, onPick, onClose }: { initial: string; watchlist: WatchItem[]; current: string; onPick: (t: string) => void; onClose: () => void }) {
   const [q, setQ] = useState(initial);
@@ -192,7 +192,7 @@ function SymbolSearch({ initial, watchlist, current, onPick, onClose }: { initia
     let live = true;
     const t = window.setTimeout(async () => {
       const r = await api<{ results: SymbolRow[] }>(`/api/symbols/search?q=${encodeURIComponent(typed)}`);
-      if (live) setFound({ q: typed, rows: r.ok ? r.data.results.filter((x) => TICKER_RE.test(x.ticker)) : [] });
+      if (live) setFound({ q: typed, rows: r.ok ? r.data.results.filter((x) => validTicker(x.ticker)) : [] });
     }, 250);
     return () => {
       live = false;
@@ -207,7 +207,7 @@ function SymbolSearch({ initial, watchlist, current, onPick, onClose }: { initia
     const seen = new Set(mine.map((w) => w.ticker));
     const others = (found?.q === typed ? found.rows : []).filter((x) => !seen.has(x.ticker));
     // The ticker exactly as typed always opens, even when the search does not list it.
-    const exact = TICKER_RE.test(typed) && !seen.has(typed) && !others.some((x) => x.ticker === typed) ? [{ ticker: typed, name: "Open this symbol" }] : [];
+    const exact = validTicker(typed) && !seen.has(typed) && !others.some((x) => x.ticker === typed) ? [{ ticker: typed, name: "Open this symbol" }] : [];
     return [...mine, ...others, ...exact];
   }, [typed, watchlist, found]);
   const sel = Math.min(active, Math.max(0, results.length - 1));
@@ -222,8 +222,8 @@ function SymbolSearch({ initial, watchlist, current, onPick, onClose }: { initia
             className="h-12 min-w-0 flex-1 bg-transparent text-[15px] outline-none"
             style={{ outline: "none" }}
             value={q}
-            placeholder="Ticker or company"
-            aria-label="Ticker or company"
+            placeholder="Ticker, company or coin"
+            aria-label="Ticker, company or coin"
             aria-controls="symbol-results"
             aria-activedescendant={results[sel] ? `sym-${results[sel].ticker}` : undefined}
             onChange={(e) => {

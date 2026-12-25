@@ -36,3 +36,9 @@ The design spec is the source of truth for behaviour. README.md lists where the 
 - The Chart page opens any ticker, on or off the watchlist. Candles come from `/api/chart/candles` (`lib/chart/candles.ts`): the database for a followed stock, otherwise the data provider, kept in `doc_cache`. What a plan allows on the chart is `chartIndicators` and `chartTools` in `lib/plans.ts`. The Free plan gets the drawing tools and 2 indicators; AI analysis, Time Machine, backtests and custom indicators open the plans dialog (`components/chart/UpgradeDialog.tsx`) and are also refused on the server (`requireChartTools`). AI analysis and the Time Machine read stored data, so they still need the stock on the watchlist.
 - Custom chart indicators (`lib/chart/customIndicator.ts`, shared with client components) are JavaScript written by Claude (`lib/chart/indicatorWriter.ts`, job `indicator`) or by the user. The server never runs that code: it only checks it as text. The browser runs it in a Web Worker (`components/chart/runIndicator.ts`). Indicators are kept in localStorage only, so one person's code never runs in another person's browser.
 - Drawing tools are listed once, in `TOOL_GROUPS` in `lib/chart/types.ts`. A new tool needs an entry there and a painter in `components/chart/moreDrawings.ts`.
+
+## Cryptocurrencies
+
+- A cryptocurrency is a ticker in the form `BTC-USD` (`isCrypto` in `lib/asset.ts`, pure, shared with client code). Check tickers with `validTicker`, not a local regex.
+- `getProvider()` wraps every provider in `CryptoAwareProvider`: crypto quotes, candles, profile, news and search come from Yahoo Finance (the sample provider in demo mode), whatever serves stocks. A cryptocurrency has no earnings, fundamentals, financials, valuation or insiders: the stock page leaves those tabs out and the score shares the earnings weight among the other three (`weightsFor`).
+- The app is analysis only. No trading, wallet or transfer features.

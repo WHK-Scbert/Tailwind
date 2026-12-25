@@ -136,9 +136,9 @@ export function AddStockModal({ onClose, claudeConfigured, onAddStart, onAdded, 
         {step === "search" && (
           <>
             <label className="block text-sm text-fg2" htmlFor="sym-q">
-              Search by ticker or company name
+              Search by ticker, company or coin name
             </label>
-            <input id="sym-q" autoFocus className="input mt-1 w-full" value={q} onChange={(e) => setQ(e.target.value)} placeholder="NVDA or Nvidia" />
+            <input id="sym-q" autoFocus className="input mt-1 w-full" value={q} onChange={(e) => setQ(e.target.value)} placeholder="NVDA, Nvidia or Bitcoin" />
             <ul className="mt-3 divide-y divide-[var(--border)]" aria-live="polite">
               {searching && <li className="py-2 text-sm text-fg2">Searching…</li>}
               {!searching && q && results.length === 0 && !err && <li className="py-2 text-sm text-fg2">No matches.</li>}

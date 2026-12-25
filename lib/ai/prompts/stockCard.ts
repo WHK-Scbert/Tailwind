@@ -6,7 +6,8 @@ export function stockCardSystem() {
 - earnings_score: -5..+5 from the latest EPS surprise, the revenue trend, and days to the next report (a report within 10 days adds uncertainty, not direction). If no earnings data is supplied, use 0.
 - news_items: one entry per input news item, using its exact id, with a sentiment for the stock and a one-line why_it_matters (max 140 characters).
 - one_line_reason: at most 90 characters, summarising what matters most for the stock today, drawing on all four sub-scores (two of which are computed by code and given to you).
-- earnings_summary: at most 280 characters on the latest reported quarter, or "No earnings data available." if none is supplied.`;
+- earnings_summary: at most 280 characters on the latest reported quarter, or "No earnings data available." if none is supplied.
+- If the sector is Cryptocurrency, this is a digital asset with no earnings: earnings_score must be 0 and earnings_summary must be "A cryptocurrency has no earnings."`;
   return sharedSystem(task);
 }
 

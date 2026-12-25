@@ -2,6 +2,7 @@
 // exposures (stored straight away so the stock is usable; the modal lets you edit them),
 // and the first scoring pass runs from POST /api/stocks/[ticker]/score.
 import { and, eq, sql } from "drizzle-orm";
+import { validTicker } from "./asset";
 import { getDb } from "./db";
 import { BadRequestError } from "./errors";
 import { analyses, candles, earnings, earningsCalendar, holdings, newsItems, priceAlerts, quotes, stockExposures, stockScores, stocks, userStocks } from "./db/schema";
@@ -12,7 +13,6 @@ import { getStockByTicker, ingestTicker, refreshProfile, type IngestReport } fro
 import { proposeExposures, type ProposedExposure } from "./ai/jobs/exposures";
 import { exposuresFor, saveExposures } from "./queries";
 
-export const TICKER_RE = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 
 export function normalizeTicker(t: string) {
   return t.trim().toUpperCase();
@@ -31,7 +31,7 @@ export interface AddStockResult {
 
 export async function addStock(rawTicker: string, opts: { confirm?: boolean } = {}): Promise<AddStockResult> {
   const ticker = normalizeTicker(rawTicker);
-  if (!TICKER_RE.test(ticker)) throw new BadRequestError(`"${rawTicker}" is not a valid ticker.`);
+  if (!validTicker(ticker)) throw new BadRequestError(`"${rawTicker}" is not a valid ticker.`);
   const existing = await getStockByTicker(ticker);
   if (existing) {
     // The stock and its market data are shared; adding it only puts it on this account's watchlist.

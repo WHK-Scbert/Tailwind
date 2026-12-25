@@ -1,5 +1,6 @@
 // Cron wiring (spec 5.3, 6.1, 6.4). All times are US Eastern.
 // Started from instrumentation.ts when ENABLE_SCHEDULER=true, or by `npm run jobs`.
+import { isCrypto } from "../asset";
 import cron, { type ScheduledTask } from "node-cron";
 import { desc, gte } from "drizzle-orm";
 import { getDb } from "../db";
@@ -63,8 +64,9 @@ export async function startScheduler() {
   };
 
   add("quotes", s.quotes, async () => {
-    if (!isMarketOpen()) return;
-    const list = await allStocks();
+    // Stocks only while the market is open. Cryptocurrencies trade at all hours.
+    const open = isMarketOpen();
+    const list = (await allStocks()).filter((st) => open || isCrypto(st.ticker));
     for (const st of list) await refreshQuote(st.id, st.ticker);
     return `refreshed ${list.length} quotes`;
   });

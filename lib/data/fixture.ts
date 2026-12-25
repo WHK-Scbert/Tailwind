@@ -3,6 +3,7 @@
 // says it is sample data so it is never mistaken for real news.
 import type { Candle, CompanyProfile, EarningsDate, EarningsQuarter, Fundamentals, InsiderActivity, NewsItem, Quote, SymbolMatch } from "../types";
 import { EMPTY_PERIOD, type FinPeriod, type Financials } from "../financials/types";
+import { isCrypto } from "../asset";
 import { ProviderError, ymd, type MarketDataProvider } from "./provider";
 
 const KNOWN: Record<string, { name: string; sector: string; base: number; drift: number }> = {
@@ -12,6 +13,9 @@ const KNOWN: Record<string, { name: string; sector: string; base: number; drift:
   AAPL: { name: "Apple Inc (sample)", sector: "Technology", base: 190, drift: 0.0003 },
   MSFT: { name: "Microsoft Corp (sample)", sector: "Technology", base: 420, drift: 0.0004 },
   UNH: { name: "UnitedHealth Group (sample)", sector: "Health Care", base: 500, drift: -0.0003 },
+  "BTC-USD": { name: "Bitcoin USD (sample)", sector: "Cryptocurrency", base: 64000, drift: 0.0007 },
+  "ETH-USD": { name: "Ethereum USD (sample)", sector: "Cryptocurrency", base: 3100, drift: 0.0005 },
+  "SOL-USD": { name: "Solana USD (sample)", sector: "Cryptocurrency", base: 150, drift: 0.0006 },
 };
 
 function hash(s: string) {
@@ -35,7 +39,9 @@ function rng(seed: number) {
 }
 
 function meta(ticker: string) {
-  return KNOWN[ticker] ?? { name: `${ticker} Inc (sample)`, sector: "Technology", base: 50 + (hash(ticker) % 200), drift: 0.0002 };
+  if (KNOWN[ticker]) return KNOWN[ticker];
+  if (isCrypto(ticker)) return { name: `${ticker.replace("-", " ")} (sample)`, sector: "Cryptocurrency", base: 1 + (hash(ticker) % 400), drift: 0.0004 };
+  return { name: `${ticker} Inc (sample)`, sector: "Technology", base: 50 + (hash(ticker) % 200), drift: 0.0002 };
 }
 
 /** Business days between from and to, inclusive, oldest first. */
@@ -183,7 +189,7 @@ export class FixtureProvider implements MarketDataProvider {
     const q = query.toUpperCase();
     const hits = Object.entries(KNOWN)
       .filter(([t, m]) => t.includes(q) || m.name.toUpperCase().includes(q))
-      .map(([t, m]) => ({ ticker: t, name: m.name, type: "Common Stock" }));
+      .map(([t, m]) => ({ ticker: t, name: m.name, type: isCrypto(t) ? "Crypto" : "Common Stock" }));
     if (/^[A-Z.]{1,6}$/.test(q) && !hits.some((h) => h.ticker === q)) hits.push({ ticker: q, name: `${q} Inc (sample)`, type: "Common Stock" });
     return hits;
   }

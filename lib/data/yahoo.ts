@@ -4,6 +4,7 @@
 // ProviderError and the rest of the app keeps showing what is already stored in the database.
 import YahooFinance from "yahoo-finance2";
 import type { Candle, CompanyProfile, EarningsDate, EarningsQuarter, Fundamentals, InsiderActivity, InsiderTrade, NewsItem, Quote, SymbolMatch } from "../types";
+import { isCrypto } from "../asset";
 import { ProviderError, RateLimitedError, ymd, type MarketDataProvider } from "./provider";
 
 const NAME = "yahoo";
@@ -178,11 +179,17 @@ export class YahooProvider implements MarketDataProvider {
   async searchSymbols(query: string): Promise<SymbolMatch[]> {
     const res: Any = await call("symbol search", (y) => y.search(query, { quotesCount: 15, newsCount: 0 }, LOOSE));
     return ((res?.quotes ?? []) as Any[])
-      .filter((q) => q?.symbol && q.isYahooFinance !== false && /^(EQUITY|ETF)$/i.test(q.quoteType ?? ""))
+      .filter((q) => q?.symbol && q.isYahooFinance !== false && /^(EQUITY|ETF|CRYPTOCURRENCY)$/i.test(q.quoteType ?? ""))
       // Same scope as the Finnhub provider: US listings only (foreign listings carry a ".XX" suffix).
       .filter((q) => !String(q.symbol).includes("."))
+      // Cryptocurrencies only as priced in US dollars (BTC-USD), not every currency pair.
+      .filter((q) => !/^CRYPTOCURRENCY$/i.test(q.quoteType ?? "") || isCrypto(String(q.symbol)))
       .slice(0, 12)
-      .map((q) => ({ ticker: String(q.symbol), name: String(q.longname ?? q.shortname ?? q.symbol), type: q.typeDisp ?? q.quoteType }));
+      .map((q) => ({
+        ticker: String(q.symbol),
+        name: String(q.longname ?? q.shortname ?? q.symbol),
+        type: /^CRYPTOCURRENCY$/i.test(q.quoteType ?? "") ? "Crypto" : (q.typeDisp ?? q.quoteType),
+      }));
   }
 }
 

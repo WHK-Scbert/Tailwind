@@ -22,6 +22,7 @@ import { StockTabs } from "@/components/StockTabs";
 import { EmptyState } from "@/components/States";
 import { RemoveStockButton } from "@/components/RemoveStockButton";
 import { aiConfigured } from "@/lib/ai/client";
+import { isCrypto } from "@/lib/asset";
 import { currentPlan } from "@/lib/auth/users";
 import { sampleMode } from "@/lib/team/sample";
 import { formatNyDateTime } from "@/lib/market/hours";
@@ -39,6 +40,7 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
   const [tech, earn, news, analysis] = await Promise.all([technicalsView(stock.id), earningsView(stock.id), newsView(stock.id), analysisView(stock.id)]);
   const configured = aiConfigured();
   const plan = await currentPlan();
+  const crypto = isCrypto(stock.ticker);
 
   const hue = score ? scoreHue(score.outlook) : "var(--accent)";
   const beats = earn.history.filter((q) => q.epsActual !== null && q.epsEstimate !== null);
@@ -104,7 +106,7 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
                 <ScoreRow label="Market" kind="Market exposure" score={score.marketExposure} />
                 <ScoreRow label="News" score={score.news} />
                 <ScoreRow label="Technical" score={score.technical} />
-                <ScoreRow label="Earnings" score={score.earnings} />
+                {!crypto && <ScoreRow label="Earnings" score={score.earnings} />}
               </div>
             </div>
           )}
@@ -153,15 +155,15 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
             ) : (
               <IndicatorTable reads={tech.reads} score={tech.score} support={tech.snapshot.support} resistance={tech.snapshot.resistance} />
             ),
-          Fundamentals: (
+          Fundamentals: crypto ? undefined : (
             <div className="space-y-4">
               <FundamentalsPanel ticker={stock.ticker} />
               <InsidersPanel ticker={stock.ticker} />
             </div>
           ),
-          Financials: <FinancialsPanel ticker={stock.ticker} />,
-          Valuation: <DcfPanel ticker={stock.ticker} />,
-          Earnings: (
+          Financials: crypto ? undefined : <FinancialsPanel ticker={stock.ticker} />,
+          Valuation: crypto ? undefined : <DcfPanel ticker={stock.ticker} />,
+          Earnings: crypto ? undefined : (
             <div className="space-y-4">
               <dl className="grid gap-3 sm:grid-cols-3">
                 <div className="card p-5">

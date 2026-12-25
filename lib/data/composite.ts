@@ -1,6 +1,7 @@
 // Picks the MarketDataProvider (spec 5.2). The default is Yahoo Finance, which needs no key.
 // With Finnhub and Twelve Data keys the composite below is used instead:
 // Finnhub for quotes, news, earnings, profile and search; Twelve Data for daily candles.
+import { CRYPTO_PROFILE, isCrypto } from "../asset";
 import { FinnhubProvider } from "./finnhub";
 import { FixtureProvider } from "./fixture";
 import { ConfigError, type MarketDataProvider } from "./provider";
@@ -36,6 +37,51 @@ export class CompositeProvider implements MarketDataProvider {
   }
   searchSymbols(q: string) {
     return this.finnhub.searchSymbols(q);
+  }
+}
+
+/**
+ * Adds cryptocurrencies to a provider. A crypto ticker (BTC-USD) is served by `crypto`, which is
+ * Yahoo Finance outside sample mode, whatever serves stocks. A cryptocurrency has no earnings.
+ */
+export class CryptoAwareProvider implements MarketDataProvider {
+  readonly name: string;
+  constructor(
+    private base: MarketDataProvider,
+    private crypto: MarketDataProvider,
+  ) {
+    this.name = base.name;
+  }
+  private pick(t: string) {
+    return isCrypto(t) ? this.crypto : this.base;
+  }
+  getQuote(t: string) {
+    return this.pick(t).getQuote(t);
+  }
+  getDailyCandles(t: string, from: Date, to: Date) {
+    return this.pick(t).getDailyCandles(t, from, to);
+  }
+  async getCompanyProfile(t: string) {
+    const p = await this.pick(t).getCompanyProfile(t);
+    return isCrypto(t) ? { ...p, ...CRYPTO_PROFILE } : p;
+  }
+  getCompanyNews(t: string, from: Date, to: Date) {
+    return this.pick(t).getCompanyNews(t, from, to);
+  }
+  getMarketNews() {
+    return this.base.getMarketNews();
+  }
+  async getEarningsHistory(t: string) {
+    return isCrypto(t) ? [] : this.base.getEarningsHistory(t);
+  }
+  async getEarningsCalendar(t: string) {
+    return isCrypto(t) ? null : this.base.getEarningsCalendar(t);
+  }
+  async searchSymbols(q: string) {
+    if (this.base === this.crypto) return this.base.searchSymbols(q);
+    const [stocks, coins] = await Promise.all([this.base.searchSymbols(q), this.crypto.searchSymbols(q).catch(() => [])]);
+    const crypto = coins.filter((c) => isCrypto(c.ticker)).slice(0, 4);
+    return [...stocks.slice(0, 12 - crypto.length), ...crypto];
   }
 }
 
@@ -75,11 +121,13 @@ export function getProvider(): MarketDataProvider {
   if (cached) return cached;
   const mode = dataMode();
   if (mode === "fixture") {
-    cached = new FixtureProvider();
+    const fixture = new FixtureProvider();
+    cached = new CryptoAwareProvider(fixture, fixture);
     return cached;
   }
   if (mode === "yahoo") {
-    cached = new YahooProvider();
+    const yahoo = new YahooProvider();
+    cached = new CryptoAwareProvider(yahoo, yahoo);
     return cached;
   }
   const fh = process.env.FINNHUB_API_KEY;
@@ -88,7 +136,7 @@ export function getProvider(): MarketDataProvider {
   if (missing.length) {
     throw new ConfigError(`MARKET_DATA_PROVIDER=finnhub needs ${missing.join(" and ")} in .env.local. Remove MARKET_DATA_PROVIDER to use Yahoo Finance, which needs no key.`);
   }
-  cached = new CompositeProvider(new FinnhubProvider(fh!), new TwelveDataProvider(td!));
+  cached = new CryptoAwareProvider(new CompositeProvider(new FinnhubProvider(fh!), new TwelveDataProvider(td!)), new YahooProvider());
   return cached;
 }
 
