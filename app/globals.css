@@ -1041,3 +1041,160 @@ body:has(.landing) {
 .lp-more::after {
   content: " ›";
 }
+
+/* ---------- Motion. Everything here is extra: with reduced motion, or in a browser without scroll timelines, the page is simply still. ---------- */
+.lp-hero-glow {
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(38% 30% at 28% 62%, rgba(124, 140, 255, 0.28), transparent 70%),
+    radial-gradient(30% 26% at 74% 38%, rgba(45, 212, 191, 0.16), transparent 70%);
+  filter: blur(30px);
+  pointer-events: none;
+}
+.lp-cta {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.2s ease,
+    background 0.2s ease;
+}
+.lp-card,
+.lp-row,
+.news-item {
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.25s ease,
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+.logo-bar {
+  transform-box: fill-box;
+  transform-origin: bottom;
+}
+
+@keyframes lp-drift {
+  from {
+    transform: translate3d(-4%, 2%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(5%, -3%, 0) scale(1.12);
+  }
+}
+@keyframes lp-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes lp-up {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes lp-shine {
+  0%,
+  70% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(340%) skewX(-20deg);
+  }
+}
+@keyframes logo-bar {
+  0% {
+    transform: scaleY(1);
+  }
+  40% {
+    transform: scaleY(0.35);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lp-hero-glow {
+    animation: lp-drift 14s ease-in-out infinite alternate;
+  }
+  /* The hero line draws itself from left to right, then the words come up one after another. */
+  .lp-hero-art {
+    animation: lp-wipe 2.2s cubic-bezier(0.6, 0, 0.2, 1) 0.15s both;
+  }
+  .lp-hero-in > * {
+    animation: lp-up 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .lp-hero-in > :nth-child(2) {
+    animation-delay: 0.12s;
+  }
+  .lp-hero-in > :nth-child(3) {
+    animation-delay: 0.24s;
+  }
+  .lp-hero-in > :nth-child(4) {
+    animation-delay: 0.36s;
+  }
+  .lp-cta::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 30%;
+    background: linear-gradient(90deg, transparent, rgba(124, 140, 255, 0.45), transparent);
+    animation: lp-shine 4.5s ease-in-out 1.5s infinite;
+    pointer-events: none;
+  }
+  .lp-cta:hover {
+    transform: translateY(-2px) scale(1.03);
+    box-shadow: 0 14px 40px -12px rgba(124, 140, 255, 0.8);
+  }
+  .lp-cta:active {
+    transform: scale(0.98);
+  }
+  .lp-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 18px 36px -22px rgb(var(--shade) / calc(0.9 * var(--shade-k)));
+  }
+  .lp-row:hover {
+    transform: translateX(4px);
+  }
+  a:hover > .logo-mark .logo-bar,
+  .logo-mark:hover .logo-bar {
+    animation: logo-bar 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .logo-bar:nth-of-type(3) {
+    animation-delay: 0.07s !important;
+  }
+  .logo-bar:nth-of-type(4) {
+    animation-delay: 0.14s !important;
+  }
+
+  /* Sections come up as they scroll into view; sparklines draw; factor bars grow when the gauge is reached. */
+  @supports (animation-timeline: view()) {
+    .lp-section,
+    .landing .gauge,
+    .landing .tool,
+    .landing #research,
+    .landing #plans {
+      animation: lp-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 38%;
+    }
+    .lp-spark {
+      animation: lp-wipe linear both;
+      animation-timeline: view();
+      animation-range: entry 20% cover 32%;
+    }
+    .landing .gauge-bar {
+      animation-timeline: view();
+      animation-range: entry 10% cover 30%;
+      animation-timing-function: linear;
+    }
+  }
+}

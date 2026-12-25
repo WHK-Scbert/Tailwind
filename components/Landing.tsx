@@ -78,7 +78,7 @@ function Spark({ closes }: { closes: number[] }) {
   const points = closes.map((c, i) => `${((i / (closes.length - 1)) * 120).toFixed(1)},${(34 - ((c - min) / span) * 30).toFixed(1)}`).join(" ");
   const up = closes[closes.length - 1] >= closes[0];
   return (
-    <svg viewBox="0 0 120 36" preserveAspectRatio="none" className="mt-3 h-9 w-full" aria-hidden>
+    <svg viewBox="0 0 120 36" preserveAspectRatio="none" className="lp-spark mt-3 h-9 w-full" aria-hidden>
       <polyline points={points} fill="none" stroke={up ? "var(--pos-mid)" : "var(--neg-mid)"} strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>
   );
@@ -270,6 +270,7 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
   return (
     <div className="landing">
       <section className="lp-hero" aria-labelledby="hero-h">
+        <span className="lp-hero-glow" aria-hidden />
         <svg className="lp-hero-art" viewBox="0 0 1440 520" preserveAspectRatio="none" aria-hidden>
           <defs>
             <linearGradient id="lp-fill" x1="0" y1="0" x2="0" y2="1">
