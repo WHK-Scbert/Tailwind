@@ -4,7 +4,7 @@
 // backtests) is behind sign-in, and the buttons here say so.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CandlestickSeries, ColorType, createChart, CrosshairMode, HistogramSeries, LineSeries, type IChartApi, type Time } from "lightweight-charts";
+import { AreaSeries, CandlestickSeries, ColorType, createChart, CrosshairMode, HistogramSeries, LineSeries, type IChartApi, type Time } from "lightweight-charts";
 import type { LandingBar, LandingSymbol } from "@/lib/landing";
 import { useTheme } from "./ThemeToggle";
 
@@ -16,7 +16,7 @@ const RANGES = [
   ["All", 0],
 ] as const;
 type RangeLabel = (typeof RANGES)[number][0];
-type Kind = "candles" | "line";
+type Kind = "area" | "candles";
 
 const css = (name: string, fallback: string) => (typeof window === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -59,7 +59,7 @@ function Spark({ bars }: { bars: LandingBar[] }) {
 export function LandingChart({ symbols }: { symbols: LandingSymbol[] }) {
   const [ticker, setTicker] = useState(symbols[0].ticker);
   const [range, setRange] = useState<RangeLabel>("6M");
-  const [kind, setKind] = useState<Kind>("candles");
+  const [kind, setKind] = useState<Kind>("area");
   const [hover, setHover] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -78,7 +78,6 @@ export function LandingChart({ symbols }: { symbols: LandingSymbol[] }) {
     const border = css("--border", "#d3dae5");
     const up = css("--pos-mid", "#059669");
     const down = css("--neg-mid", "#e11d48");
-    const accent = css("--accent", "#4353d0");
     const chart = createChart(box.current, {
       autoSize: true,
       layout: {
@@ -101,11 +100,15 @@ export function LandingChart({ symbols }: { symbols: LandingSymbol[] }) {
         .addSeries(CandlestickSeries, { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false })
         .setData(bars.map((b) => ({ time: b[0] as Time, open: b[1], high: b[2], low: b[3], close: b[4] })));
     } else {
-      chart.addSeries(LineSeries, { color: accent, lineWidth: 2 }).setData(bars.map((b) => ({ time: b[0] as Time, value: b[4] })));
+      const first = bars[Math.max(0, bars.length - 127)]?.[4] ?? 0;
+      const line = (bars[bars.length - 1]?.[4] ?? 0) >= first ? up : down;
+      chart.addSeries(AreaSeries, { lineColor: line, topColor: line + "55", bottomColor: line + "05", lineWidth: 2 }).setData(bars.map((b) => ({ time: b[0] as Time, value: b[4] })));
     }
     const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false } as const;
-    chart.addSeries(LineSeries, { ...quiet, color: "#d99a1c", lineWidth: 1 }).setData(sma(bars, 20));
-    chart.addSeries(LineSeries, { ...quiet, color: "#8b6fe8", lineWidth: 1 }).setData(sma(bars, 50));
+    if (kind === "candles") {
+      chart.addSeries(LineSeries, { ...quiet, color: "#d99a1c", lineWidth: 1 }).setData(sma(bars, 20));
+      chart.addSeries(LineSeries, { ...quiet, color: "#8b6fe8", lineWidth: 1 }).setData(sma(bars, 50));
+    }
     const volume = chart.addSeries(HistogramSeries, { ...quiet, priceScaleId: "volume", priceFormat: { type: "volume" } });
     chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     volume.setData(bars.map((b) => ({ time: b[0] as Time, value: b[5], color: (b[4] >= b[1] ? up : down) + "66" })));
@@ -155,9 +158,9 @@ export function LandingChart({ symbols }: { symbols: LandingSymbol[] }) {
           </div>
           <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden />
           <div role="group" aria-label="Chart type" className="hidden sm:flex">
-            {(["candles", "line"] as const).map((k) => (
+            {(["area", "candles"] as const).map((k) => (
               <button key={k} className="term-btn" aria-pressed={kind === k} style={pressed(kind === k)} onClick={() => setKind(k)}>
-                {k === "candles" ? "Candles" : "Line"}
+                {k === "candles" ? "Candles" : "Area"}
               </button>
             ))}
           </div>
@@ -183,12 +186,16 @@ export function LandingChart({ symbols }: { symbols: LandingSymbol[] }) {
             <span className="hidden sm:inline">
               Vol <b>{compact(shown[5])}</b>
             </span>
-            <span className="hidden md:inline" style={{ color: "#d99a1c" }}>
-              SMA 20
-            </span>
-            <span className="hidden md:inline" style={{ color: "#8b6fe8" }}>
-              SMA 50
-            </span>
+            {kind === "candles" && (
+              <>
+                <span className="hidden md:inline" style={{ color: "#d99a1c" }}>
+                  SMA 20
+                </span>
+                <span className="hidden md:inline" style={{ color: "#8b6fe8" }}>
+                  SMA 50
+                </span>
+              </>
+            )}
           </p>
           <div ref={box} className="term-chart" />
         </div>

@@ -2,7 +2,7 @@
 // the database (lib/landing.ts): no provider or Claude calls. Every product specimen further down is a
 // drawing with invented companies and numbers, and says so.
 import Link from "next/link";
-import type { LandingData, LandingNews } from "@/lib/landing";
+import type { LandingData, LandingMover, LandingNews } from "@/lib/landing";
 import { PUBLIC_PLANS } from "@/lib/plans";
 import { LandingChart } from "./LandingChart";
 
@@ -16,13 +16,10 @@ function ago(iso: string, now: number): string {
 
 function News({ items, now }: { items: LandingNews[]; now: number }) {
   return (
-    <section aria-labelledby="news-h" className="pt-20">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 pb-5">
-        <h2 id="news-h" className="display text-2xl sm:text-3xl">
-          Latest headlines
-        </h2>
-        <p className="text-sm text-fg2">On the stocks charted above, from the publishers named.</p>
-      </div>
+    <section id="news" aria-labelledby="news-h" className="lp-section">
+      <h2 id="news-h" className="lp-h2">
+        Stock news
+      </h2>
       <div className="news-grid">
         {items.map((n) => {
           const body = (
@@ -51,9 +48,106 @@ function News({ items, now }: { items: LandingNews[]; now: number }) {
           );
         })}
       </div>
+      <Link href="/signup" className="lp-more">
+        Keep reading
+      </Link>
     </section>
   );
 }
+
+const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(2)}%`;
+const BADGES = ["#4353d0", "#0d9488", "#b45309", "#be123c", "#7c3aed", "#0369a1", "#4d7c0f", "#a21caf"];
+
+/** A round badge with the ticker's first letter, coloured by the ticker. */
+function Badge({ ticker }: { ticker: string }) {
+  let h = 0;
+  for (const c of ticker) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return (
+    <span className="lp-badge" style={{ background: BADGES[h % BADGES.length] }} aria-hidden>
+      {ticker[0]}
+    </span>
+  );
+}
+
+function Spark({ closes }: { closes: number[] }) {
+  if (closes.length < 2) return null;
+  const min = Math.min(...closes);
+  const span = Math.max(...closes) - min || 1;
+  const points = closes.map((c, i) => `${((i / (closes.length - 1)) * 120).toFixed(1)},${(34 - ((c - min) / span) * 30).toFixed(1)}`).join(" ");
+  const up = closes[closes.length - 1] >= closes[0];
+  return (
+    <svg viewBox="0 0 120 36" preserveAspectRatio="none" className="mt-3 h-9 w-full" aria-hidden>
+      <polyline points={points} fill="none" stroke={up ? "var(--pos-mid)" : "var(--neg-mid)"} strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Trending({ items }: { items: LandingMover[] }) {
+  return (
+    <section id="trending" aria-labelledby="trend-h" className="lp-section">
+      <h2 id="trend-h" className="lp-h2">
+        Stocks on Tailwind
+      </h2>
+      <div className="lp-rail">
+        {items.map((m) => (
+          <Link key={m.ticker} href="/signup" className="lp-card" style={{ color: "var(--text)" }} title={`Sign up to open the ${m.ticker} chart`}>
+            <span className="flex items-center gap-2.5">
+              <Badge ticker={m.ticker} />
+              <span className="min-w-0">
+                <span className="num block text-sm font-semibold">{m.ticker}</span>
+                <span className="block truncate text-xs text-fg2">{m.name}</span>
+              </span>
+            </span>
+            <Spark closes={m.closes} />
+            <span className="num mt-2 block text-[15px] font-semibold">{money(m.last)}</span>
+            <span className="num block text-sm" style={{ color: m.pct >= 0 ? "var(--pos-mid)" : "var(--neg-mid)" }}>
+              {pct(m.pct)}
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function MoverList({ title, items, up }: { title: string; items: LandingMover[]; up: boolean }) {
+  return (
+    <div>
+      <h3 className="lp-h3">{title}</h3>
+      {items.length === 0 ? (
+        <p className="py-6 text-sm text-fg2">{up ? "No stock closed higher on the last trading day." : "No stock closed lower on the last trading day."}</p>
+      ) : (
+        <ul>
+          {items.map((m) => (
+            <li key={m.ticker} className="lp-row">
+              <Badge ticker={m.ticker} />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium">{m.name}</span>
+                <span className="lp-chip num">{m.ticker}</span>
+              </span>
+              <span className="num text-sm font-medium">
+                {money(m.last)} <span className="text-[10px] text-fg3">USD</span>
+              </span>
+              <span className="lp-pct num" style={{ background: up ? "var(--pos-strong)" : "var(--neg-strong)" }}>
+                {pct(m.pct)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const SECTIONS: [string, string][] = [
+  ["#summary", "Summary"],
+  ["#trending", "Stocks"],
+  ["#movers", "Movers"],
+  ["#news", "News"],
+  ["#research", "Research"],
+  ["#plans", "Plans"],
+];
 
 /** One stock's reading, the way the product shows it: each force scored from −5 (headwind) to +5 (tailwind). */
 const FACTORS: { name: string; score: number; why: string }[] = [
@@ -165,28 +259,64 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
     { label: "Agent research team", cells: PUBLIC_PLANS.map((p) => yes(p.agentTeam)) },
   ];
 
+  const gainers = data.movers.filter((m) => m.pct > 0).sort((x, y) => y.pct - x.pct).slice(0, 6);
+  const losers = data.movers.filter((m) => m.pct < 0).sort((x, y) => x.pct - y.pct).slice(0, 6);
+  const sample = data.symbols.some((x) => x.sample);
+
   return (
     <div className="landing">
-      <section className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5 pb-6 pt-2 sm:pt-6">
-        <div>
-          <h1 className="display max-w-3xl text-[2rem] leading-[1.05] sm:text-5xl">Chart any stock. Then see what is moving it.</h1>
-          <p className="mt-3 max-w-2xl text-fg2 sm:text-lg">A full charting workspace, free to use, with research that explains the move.</p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <Link href="/signup" className="btn btn-primary !px-5 !py-2.5">
-            Create a free account
+      <section className="lp-hero" aria-labelledby="hero-h">
+        <svg className="lp-hero-art" viewBox="0 0 1440 520" preserveAspectRatio="none" aria-hidden>
+          <defs>
+            <linearGradient id="lp-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#7c8cff" stopOpacity="0.42" />
+              <stop offset="1" stopColor="#7c8cff" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d="M0 430 L90 412 L170 424 L250 380 L330 396 L420 340 L500 356 L590 300 L680 322 L760 262 L850 282 L940 214 L1030 240 L1120 168 L1210 190 L1300 120 L1380 138 L1440 96 L1440 520 L0 520 Z" fill="url(#lp-fill)" />
+          <path d="M0 430 L90 412 L170 424 L250 380 L330 396 L420 340 L500 356 L590 300 L680 322 L760 262 L850 282 L940 214 L1030 240 L1120 168 L1210 190 L1300 120 L1380 138 L1440 96" fill="none" stroke="#a9b8ff" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <div className="lp-hero-in">
+          <h1 id="hero-h" className="display">
+            See the whole market before you move
+          </h1>
+          <p>Charts for any stock, with research that explains what is pushing the price.</p>
+          <Link href="/signup" className="lp-cta">
+            Get started for free
           </Link>
-          <Link href="/login" className="btn !px-5 !py-2.5" style={{ color: "var(--text)" }}>
-            Sign in
-          </Link>
+          <span className="lp-hero-note">Free plan, no card needed</span>
         </div>
       </section>
 
-      <LandingChart symbols={data.symbols} />
+      <div className="lp-sheet">
+        <nav className="lp-tabs" aria-label="On this page">
+          {SECTIONS.map(([href, label]) => (
+            <a key={href} href={href}>
+              {label}
+            </a>
+          ))}
+        </nav>
 
-      {data.news.length > 0 && <News items={data.news} now={now} />}
+        <section id="summary" aria-labelledby="sum-h" className="lp-section !pt-2">
+          <h2 id="sum-h" className="lp-h2">
+            Market summary
+          </h2>
+          <LandingChart symbols={data.symbols} />
+        </section>
 
-      <section aria-labelledby="why-h" className="pb-10 pt-24">
+        {!sample && data.movers.length > 0 && <Trending items={data.movers.slice(0, 12)} />}
+
+        {!sample && data.movers.length > 1 && (
+          <section id="movers" aria-label="Gainers and losers" className="lp-section grid gap-x-12 gap-y-10 md:grid-cols-2">
+            <MoverList title="Stock gainers" items={gainers} up />
+            <MoverList title="Stock losers" items={losers} up={false} />
+          </section>
+        )}
+
+        {data.news.length > 0 && <News items={data.news} now={now} />}
+      </div>
+
+      <section id="research" aria-labelledby="why-h" className="lp-anchor pb-10 pt-24">
         <h2 id="why-h" className="display max-w-4xl text-3xl leading-[1.05] sm:text-5xl">
           Every stock has something <span className="hl">pushing it</span> and something in its way.
         </h2>
@@ -306,7 +436,7 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
         </dl>
       </section>
 
-      <section aria-labelledby="plans-h" className="pt-24">
+      <section id="plans" aria-labelledby="plans-h" className="lp-anchor pt-24">
         <h2 id="plans-h" className="display text-3xl sm:text-4xl">
           Free to start. Pay when you follow more.
         </h2>

@@ -26,14 +26,27 @@ export interface LandingNews {
   ticker: string | null;
 }
 
+/** One row of the trending cards and the gainers and losers lists. */
+export interface LandingMover {
+  ticker: string;
+  name: string;
+  last: number;
+  /** Last close against the one before it, in percent. */
+  pct: number;
+  closes: number[];
+}
+
 export interface LandingData {
   symbols: LandingSymbol[];
+  movers: LandingMover[];
   news: LandingNews[];
 }
 
 const SYMBOLS = 6;
 const DAYS = 420;
 const MIN_BARS = 40;
+const LISTED = 60;
+const SPARK = 30;
 
 /** An invented price series, the same on every load, for a site with nothing stored yet. */
 export function sampleSymbol(): LandingSymbol {
@@ -60,7 +73,7 @@ const webLink = (url: string) => /^https?:\/\//i.test(url);
 export async function landingData(): Promise<LandingData> {
   const db = await getDb();
   const since = new Date(Date.now() - DAYS * 86400_000).toISOString().slice(0, 10);
-  const listed = await db.select({ id: stocks.id, ticker: stocks.ticker, name: stocks.name }).from(stocks).orderBy(stocks.sortOrder, stocks.id).limit(SYMBOLS * 2);
+  const listed = await db.select({ id: stocks.id, ticker: stocks.ticker, name: stocks.name }).from(stocks).orderBy(stocks.sortOrder, stocks.id).limit(LISTED);
   const ids = listed.map((s) => s.id);
   const [rows, newsRows] = await Promise.all([
     ids.length
@@ -97,7 +110,16 @@ export async function landingData(): Promise<LandingData> {
     if (seen.has(key)) continue;
     seen.add(key);
     news.push({ ...n, url: webLink(n.url) ? n.url : "", summary: n.summary.slice(0, 220), ticker: n.ticker ?? null });
-    if (news.length === 9) break;
+    if (news.length === 12) break;
   }
-  return { symbols: symbols.length ? symbols : [sampleSymbol()], news };
+  const shown = symbols.length ? symbols : [sampleSymbol()];
+  const source = symbols.length ? listed.map((s) => ({ ticker: s.ticker, name: s.name, bars: byStock.get(s.id) ?? [] })) : shown;
+  const movers = source
+    .filter((s) => s.bars.length >= 2)
+    .map((s): LandingMover => {
+      const last = s.bars[s.bars.length - 1][4];
+      const prev = s.bars[s.bars.length - 2][4];
+      return { ticker: s.ticker, name: s.name, last, pct: prev ? ((last - prev) / prev) * 100 : 0, closes: s.bars.slice(-SPARK).map((b) => b[4]) };
+    });
+  return { symbols: shown, movers, news };
 }

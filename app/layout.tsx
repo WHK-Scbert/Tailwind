@@ -35,9 +35,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <nav className="mx-auto flex max-w-[1320px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6" aria-label="Main">
             <Link href="/" className="flex shrink-0 items-center gap-2.5" style={{ color: "var(--text)" }}>
               <Logo />
-              <span className={`text-[15px] font-semibold tracking-tight ${account ? "hidden sm:inline" : ""}`}>
-                <span className="brand-text">Tailwind</span>
-              </span>
+              <span className={`text-[17px] font-bold tracking-tight ${account ? "hidden sm:inline" : ""}`}>Tailwind</span>
             </Link>
             <div className="flex min-w-0 items-center gap-3">
               {account ? (
