@@ -3,10 +3,10 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { promisify } from "node:util";
 import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { holdings, priceAlerts, stocks, teamDocs, userStocks, userUsage, users } from "../db/schema";
+import { holdings, priceAlerts, stocks, teamDocs, userStocks, userUsage, users, creditPurchases } from "../db/schema";
 import { BadRequestError } from "../errors";
 import { nyToday } from "../market/hours";
-import { PLANS, isPlanId, planOf, type Plan, type PlanId } from "../plans";
+import { PLANS, canBuyAiPack, isPlanId, planOf, type Plan, type PlanId } from "../plans";
 import { getRaw, setRaw } from "../settings";
 import { AuthRequiredError, ForbiddenError, uid, userIdOrNull } from "./current";
 
@@ -31,6 +31,8 @@ export interface Account {
   createdAt: string;
   /** True while a Stripe subscription pays for this account's plan. */
   subscribed: boolean;
+  /** Bought AI requests left. */
+  aiCredits: number;
 }
 
 const toAccount = (u: UserRow): Account => ({
@@ -41,6 +43,7 @@ const toAccount = (u: UserRow): Account => ({
   requestedPlan: isPlanId(u.requestedPlan) ? u.requestedPlan : null,
   createdAt: u.createdAt,
   subscribed: Boolean(u.stripeSubscriptionId),
+  aiCredits: u.aiCredits ?? 0,
 });
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -171,23 +174,46 @@ export async function aiUsedToday(userId: number): Promise<number> {
 }
 
 /**
- * Count one Claude request against the signed-in account's daily allowance.
- * Throws PlanLimitError when the allowance is used up. Does nothing outside a request.
+ * Pay for one Claude request from the signed-in account. The day's allowance is used first; when it
+ * is used up, or when the site is past its monthly AI budget (`sitePaused`), one bought request is
+ * used instead. With neither, throws PlanLimitError: a hard stop. The owner is never stopped.
+ * Does nothing outside a request.
  */
-export async function chargeAiRequest(): Promise<void> {
+export async function chargeAiRequest(opts: { sitePaused?: boolean } = {}): Promise<void> {
   const id = await uid();
   if (!id) return;
   const plan = await currentPlan();
   const day = nyToday();
   const db = await getDb();
-  const [row] = await db
-    .insert(userUsage)
-    .values({ userId: id, day, aiCount: 1 })
-    .onConflictDoUpdate({ target: [userUsage.userId, userUsage.day], set: { aiCount: sql`${userUsage.aiCount} + 1` } })
-    .returning({ n: userUsage.aiCount });
-  if ((row?.n ?? 1) > plan.aiPerDay) {
-    throw new PlanLimitError(`You have used today's ${plan.aiPerDay} AI requests on the ${plan.name} plan. They reset at midnight New York time. See Plans for a higher limit.`);
+  if (!opts.sitePaused || plan.id === "owner") {
+    const [row] = await db
+      .insert(userUsage)
+      .values({ userId: id, day, aiCount: 1 })
+      .onConflictDoUpdate({ target: [userUsage.userId, userUsage.day], set: { aiCount: sql`${userUsage.aiCount} + 1` } })
+      .returning({ n: userUsage.aiCount });
+    if (plan.id === "owner" || (row?.n ?? 1) <= plan.aiPerDay) return;
   }
+  // One statement, so two requests at once cannot spend the same bought request.
+  const [paid] = await db
+    .update(users)
+    .set({ aiCredits: sql`${users.aiCredits} - 1` })
+    .where(and(eq(users.id, id), sql`${users.aiCredits} > 0`))
+    .returning({ left: users.aiCredits });
+  if (paid) return;
+  const more = canBuyAiPack(plan.id) ? "Buy more AI requests on the Plans page to keep going." : "See Plans for a higher limit.";
+  if (opts.sitePaused) throw new PlanLimitError(`AI features are paused for the rest of this month: the site has reached its monthly AI budget. ${more}`);
+  throw new PlanLimitError(`You have used today's ${plan.aiPerDay} AI requests on the ${plan.name} plan. They reset at midnight New York time. ${more}`);
+}
+
+/** Adds a paid pack of AI requests to an account, once per Stripe Checkout Session. Returns false if it was already added. */
+export async function grantAiPack(sessionId: string, userId: number, credits: number): Promise<boolean> {
+  if (!Number.isInteger(userId) || userId <= 0 || !Number.isInteger(credits) || credits <= 0 || credits > 100000) return false;
+  return (await getDb()).transaction(async (tx) => {
+    const [fresh] = await tx.insert(creditPurchases).values({ sessionId, userId, credits, createdAt: new Date().toISOString() }).onConflictDoNothing().returning({ id: creditPurchases.sessionId });
+    if (!fresh) return false;
+    await tx.update(users).set({ aiCredits: sql`${users.aiCredits} + ${credits}` }).where(eq(users.id, userId));
+    return true;
+  });
 }
 
 /** Throws when the signed-in account's watchlist is full. */

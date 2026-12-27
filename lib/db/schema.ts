@@ -240,6 +240,16 @@ export const users = pgTable("users", {
   // added: Stripe billing. Null until the account first pays.
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
+  // added: bought AI requests left, used after the day's allowance.
+  aiCredits: integer("ai_credits").notNull().default(0),
+});
+
+// added: one row per paid AI request pack, keyed by the Stripe Checkout Session, so a pack is granted once.
+export const creditPurchases = pgTable("credit_purchases", {
+  sessionId: text("session_id").primaryKey(),
+  userId: integer("user_id").notNull(),
+  credits: integer("credits").notNull(),
+  createdAt: text("created_at").notNull(),
 });
 
 // added: which stocks are on each account's watchlist. The stock rows and their market data are shared.

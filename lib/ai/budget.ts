@@ -36,22 +36,17 @@ export async function overBudget(): Promise<boolean> {
   return (await monthToDateUsd()) >= (await getSettings()).monthlyBudgetUsd;
 }
 
-/** On-demand jobs: throw unless the user confirmed, when the cap is passed. */
-export async function assertBudget(confirm: boolean) {
+/**
+ * On-demand jobs. The owner, who pays for Claude, is never stopped and never asked. Every other
+ * account is stopped once its daily allowance is used up, or once the site is past the monthly cap,
+ * unless it has bought AI requests left (see chargeAiRequest). `_confirm` is kept for callers: nobody
+ * is asked to confirm any more.
+ */
+export async function assertBudget(_confirm = false) {
   // Imported here: lib/auth/users imports settings, which this file also uses.
-  const { PlanLimitError, chargeAiRequest, isOwner } = await import("../auth/users");
-  const owner = await isOwner();
-  if (!(owner && confirm)) {
-    const mtd = await monthToDateUsd();
-    const cap = (await getSettings()).monthlyBudgetUsd;
-    if (mtd >= cap) {
-      // Only the owner, who pays for Claude, may choose to go past the cap.
-      if (!owner) throw new PlanLimitError("AI features are paused for the rest of this month: the site has reached its monthly AI budget.");
-      throw new BudgetConfirmRequiredError(mtd, cap);
-    }
-  }
-  // Every on-demand Claude request counts against the account's daily allowance.
-  await chargeAiRequest();
+  const { chargeAiRequest, isOwner } = await import("../auth/users");
+  if (await isOwner()) return chargeAiRequest();
+  await chargeAiRequest({ sitePaused: await overBudget() });
 }
 
 export interface UsageSummary {

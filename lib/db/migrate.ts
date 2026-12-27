@@ -179,6 +179,13 @@ CREATE TABLE IF NOT EXISTS users (
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_credits INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS credit_purchases (
+  session_id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  credits INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_stocks (
   user_id INTEGER NOT NULL,
   stock_id INTEGER NOT NULL,

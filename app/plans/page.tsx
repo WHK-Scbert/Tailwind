@@ -7,7 +7,8 @@ import { billingConfigured } from "@/lib/billing/stripe";
 import { aiUsedToday, currentAccount } from "@/lib/auth/users";
 import { getDb } from "@/lib/db";
 import { userStocks } from "@/lib/db/schema";
-import { PLANS } from "@/lib/plans";
+import { BuyAiPack } from "@/components/BuyAiPack";
+import { PLANS, canBuyAiPack } from "@/lib/plans";
 
 export const metadata: Metadata = { title: "Plans · Tailwind" };
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ export default async function PlansPage() {
     usage = { ai, stocks: n };
   }
   const plan = account ? PLANS[account.plan] : null;
+  const billing = billingConfigured();
 
   return (
     <div className="space-y-8">
@@ -64,10 +66,18 @@ export default async function PlansPage() {
             <Meter label="Stocks on your watchlist" used={usage.stocks} limit={plan.stocks} />
             <Meter label="AI requests today (resets midnight New York)" used={usage.ai} limit={plan.aiPerDay} />
           </div>
+          {canBuyAiPack(account.plan) && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-hair pt-4">
+              <p className="text-sm text-fg2">
+                Extra AI requests: <span className="num font-medium text-fg">{account.aiCredits}</span> left. They are used after the day&apos;s allowance and do not expire.
+              </p>
+              {billing ? <BuyAiPack /> : <p className="text-sm text-fg3">Online payment is not set up yet.</p>}
+            </div>
+          )}
         </section>
       )}
 
-      <PlanCards billing={billingConfigured()} account={account ? { plan: account.plan, requestedPlan: account.requestedPlan, subscribed: account.subscribed } : null} />
+      <PlanCards billing={billing} account={account ? { plan: account.plan, requestedPlan: account.requestedPlan, subscribed: account.subscribed } : null} />
 
       {account?.plan === "owner" && <AccountsTable />}
       {account && account.plan !== "owner" && <OwnerCodeForm />}

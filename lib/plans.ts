@@ -49,7 +49,7 @@ export const PLANS: Record<PlanId, Plan> = {
     chartTools: true,
     agentTeam: false,
     deepResearch: true,
-    features: ["15 stocks on your watchlist", "50 AI requests a day", "Deep research reports with sources, on any stock you follow", "All chart indicators, AI chart analysis and Time Machine", "Backtests written in plain words", "Custom indicators from plain words, Python or R", "Everything in Free"],
+    features: ["15 stocks on your watchlist", "50 AI requests a day", "Deep research reports with sources, on any stock you follow", "All chart indicators, AI chart analysis and Time Machine", "Backtests written in plain words", "Custom indicators from plain words, Python or R", "Extra AI requests to buy when the day's allowance runs out", "Everything in Free"],
   },
   pro: {
     id: "pro",
@@ -78,6 +78,14 @@ export const PLANS: Record<PlanId, Plan> = {
     features: ["No limits", "Site settings, costs and accounts"],
   },
 };
+
+/** Extra AI requests a Plus or Pro account can buy once. They are used after the day's allowance and never expire. */
+export const AI_PACK = { requests: 100, priceUsd: 10 } as const;
+
+/** Plans that may buy extra AI requests. */
+export function canBuyAiPack(plan: PlanId): boolean {
+  return plan === "plus" || plan === "pro";
+}
 
 /** The plans a visitor can choose from, cheapest first. */
 export const PUBLIC_PLANS: Plan[] = [PLANS.free, PLANS.plus, PLANS.pro];

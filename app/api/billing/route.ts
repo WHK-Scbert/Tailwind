@@ -1,9 +1,10 @@
 // POST { action: "checkout", plan }: start or change a paid plan. Replies { url } (go and pay) or { changed: true }.
+// POST { action: "pack" }: buy one pack of extra AI requests (Plus and Pro). Replies { url }.
 // POST { action: "portal" }: replies { url } for Stripe's page to change the card, see invoices or cancel.
 import { NextResponse } from "next/server";
 import { apiError, handleError, readJson } from "@/lib/api";
 import { AuthRequiredError, uid } from "@/lib/auth/current";
-import { billingConfigured, isPaidPlan, portalUrl, startPlan } from "@/lib/billing/stripe";
+import { billingConfigured, isPaidPlan, portalUrl, startAiPack, startPlan } from "@/lib/billing/stripe";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +16,12 @@ export async function POST(req: Request) {
     if (!billingConfigured()) return apiError("config", "Online payment is not set up on this site.", 503);
     const origin = new URL(req.url).origin;
     if (body.action === "portal") return NextResponse.json({ url: await portalUrl(id, origin) });
+    if (body.action === "pack") return NextResponse.json(await startAiPack(id, origin));
     if (body.action === "checkout") {
       if (!isPaidPlan(body.plan)) return apiError("bad_request", "Choose Plus or Pro.", 400);
       return NextResponse.json(await startPlan(id, body.plan, origin));
     }
-    return apiError("bad_request", 'Send { action: "checkout" } or { action: "portal" }.', 400);
+    return apiError("bad_request", 'Send { action: "checkout" }, { action: "pack" } or { action: "portal" }.', 400);
   } catch (e) {
     return handleError(e);
   }

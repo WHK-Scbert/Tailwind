@@ -7,7 +7,8 @@ import Stripe from "stripe";
 import { getDb } from "../db";
 import { users } from "../db/schema";
 import { BadRequestError } from "../errors";
-import { PLANS, type PlanId } from "../plans";
+import { AI_PACK, PLANS, canBuyAiPack, planOf, type PlanId } from "../plans";
+import { grantAiPack } from "../auth/users";
 
 export type PaidPlan = "plus" | "pro";
 const PAID: readonly PaidPlan[] = ["plus", "pro"];
@@ -125,6 +126,49 @@ export async function startPlan(userId: number, plan: PaidPlan, origin: string):
   return { url: session.url };
 }
 
+const PACK_KEY = `tailwind_ai_pack_${AI_PACK.requests}`;
+let packPriceId: string | null = null;
+
+/** The one-time price of an AI request pack. Uses STRIPE_PRICE_AI_PACK when set; otherwise finds it by lookup key and creates it the first time. */
+async function packPrice(): Promise<string> {
+  if (process.env.STRIPE_PRICE_AI_PACK) return process.env.STRIPE_PRICE_AI_PACK;
+  if (packPriceId) return packPriceId;
+  const stripe = getStripe();
+  const found = await stripe.prices.list({ lookup_keys: [PACK_KEY], active: true, limit: 1 });
+  packPriceId =
+    found.data[0]?.id ??
+    (
+      await stripe.prices.create({
+        currency: "usd",
+        unit_amount: Math.round(AI_PACK.priceUsd * 100),
+        lookup_key: PACK_KEY,
+        product_data: { name: `Tailwind ${AI_PACK.requests} AI requests` },
+        metadata: { kind: "ai_pack", requests: String(AI_PACK.requests) },
+      })
+    ).id;
+  return packPriceId;
+}
+
+/** A Checkout page to buy one pack of extra AI requests. The pack is added by the webhook once Stripe says it is paid. */
+export async function startAiPack(userId: number, origin: string): Promise<{ url: string }> {
+  const u = await userRow(userId);
+  if (!canBuyAiPack(planOf(u.plan).id)) throw new BadRequestError("Extra AI requests are for the Plus and Pro plans.");
+  const meta = { user_id: String(u.id), kind: "ai_pack", requests: String(AI_PACK.requests) };
+  const session = await getStripe().checkout.sessions.create({
+    mode: "payment",
+    customer: await customerFor(u),
+    line_items: [{ price: await packPrice(), quantity: 1 }],
+    client_reference_id: String(u.id),
+    metadata: meta,
+    payment_intent_data: { metadata: meta },
+    integration_identifier: INTEGRATION_ID,
+    success_url: `${origin}/plans?pack=1`,
+    cancel_url: `${origin}/plans`,
+  });
+  if (!session.url) throw new Error("Stripe returned no checkout page.");
+  return { url: session.url };
+}
+
 /** Stripe's own page for changing the card, seeing invoices and cancelling. */
 export async function portalUrl(userId: number, origin: string): Promise<string> {
   const u = await userRow(userId);
@@ -169,6 +213,11 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<boolean> {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded": {
       const s = event.data.object;
+      if (s.mode === "payment" && s.metadata?.kind === "ai_pack") {
+        // Only a paid session adds the pack; a delayed payment method arrives later as async_payment_succeeded.
+        if (s.payment_status === "paid") await grantAiPack(s.id, Number(s.metadata.user_id), Number(s.metadata.requests));
+        return true;
+      }
       if (s.mode !== "subscription" || !s.subscription) return true;
       if (s.payment_status !== "paid" && s.payment_status !== "no_payment_required") return true;
       await syncSubscription(typeof s.subscription === "string" ? s.subscription : s.subscription.id);
