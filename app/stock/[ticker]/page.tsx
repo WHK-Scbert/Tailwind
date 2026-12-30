@@ -1,4 +1,7 @@
 // Stock detail page (spec 3.2). Reads only from the database; the chart fetches its range from the API.
+// A visitor, or an account that doesn't follow the stock, gets the public page instead
+// (components/PublicStock.tsx): price, chart, score and a preview of the AI analysis.
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AnalysisPanel } from "@/components/AnalysisPanel";
@@ -21,6 +24,10 @@ import { StaleTag } from "@/components/StaleTag";
 import { StockTabs } from "@/components/StockTabs";
 import { EmptyState } from "@/components/States";
 import { RemoveStockButton } from "@/components/RemoveStockButton";
+import { PublicStock } from "@/components/PublicStock";
+import { userIdOrNull } from "@/lib/auth/current";
+import { publicStock, relatedTickers } from "@/lib/publicStock";
+import { siteUrl } from "@/lib/site";
 import { aiConfigured } from "@/lib/ai/client";
 import { isCrypto } from "@/lib/asset";
 import { currentPlan } from "@/lib/auth/users";
@@ -31,11 +38,36 @@ import { analysisView, earningsView, newsView, stockView, technicalsView } from 
 
 export const dynamic = "force-dynamic";
 
-export default async function StockPage({ params }: { params: Promise<{ ticker: string }> }) {
+type Params = { params: Promise<{ ticker: string }> };
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const ticker = decodeURIComponent((await params).ticker).toUpperCase();
+  const p = await publicStock(ticker).catch(() => null);
+  if (!p) return { title: `${ticker} · Tailwind`, robots: { index: false } };
+  const price = p.price !== null ? `${priceText(p.price)} (${pctText(p.changePct)})` : null;
+  const outlook = p.score ? `AI outlook ${p.score.outlook > 0 ? "+" : ""}${p.score.outlook} of 5: ${p.score.reason}` : null;
+  const title = `${p.ticker} ${p.crypto ? "price" : "stock price"}, chart and AI outlook · ${p.name} · Tailwind`;
+  const description = [`${p.name} (${p.ticker})`, price, outlook, "Chart, key figures and an AI analysis preview."].filter(Boolean).join(". ").replace(/\.\./g, ".");
+  const url = `${await siteUrl()}/stock/${encodeURIComponent(p.ticker)}`;
+  return {
+    title,
+    description: description.slice(0, 300),
+    alternates: { canonical: url },
+    openGraph: { title: `${p.ticker}: ${p.name} on Tailwind`, description: description.slice(0, 300), url, siteName: "Tailwind", type: "website" },
+    twitter: { card: "summary", title: `${p.ticker}: ${p.name} on Tailwind`, description: description.slice(0, 200) },
+  };
+}
+
+export default async function StockPage({ params }: Params) {
   const { ticker: raw } = await params;
   const ticker = decodeURIComponent(raw).toUpperCase();
-  const v = await stockView(ticker);
-  if (!v) notFound();
+  const user = await userIdOrNull();
+  const v = user === null ? null : await stockView(ticker);
+  if (!v) {
+    const p = await publicStock(ticker);
+    if (!p) notFound();
+    return <PublicStock data={p} mode={user === null ? "visitor" : "member"} related={await relatedTickers(p.ticker, p.sector)} now={Date.now()} />;
+  }
   const { stock, quote, score, isStale, exposures, history } = v;
   const [tech, earn, news, analysis] = await Promise.all([technicalsView(stock.id), earningsView(stock.id), newsView(stock.id), analysisView(stock.id)]);
   const configured = aiConfigured();

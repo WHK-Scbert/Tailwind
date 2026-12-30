@@ -34,6 +34,8 @@ export interface LandingMover {
   /** Last close against the one before it, in percent. */
   pct: number;
   closes: number[];
+  /** Invented data: there is no stock page to open. */
+  sample?: boolean;
 }
 
 export interface LandingData {
@@ -119,7 +121,7 @@ export async function landingData(): Promise<LandingData> {
     .map((s): LandingMover => {
       const last = s.bars[s.bars.length - 1][4];
       const prev = s.bars[s.bars.length - 2][4];
-      return { ticker: s.ticker, name: s.name, last, pct: prev ? ((last - prev) / prev) * 100 : 0, closes: s.bars.slice(-SPARK).map((b) => b[4]) };
+      return { ticker: s.ticker, name: s.name, last, pct: prev ? ((last - prev) / prev) * 100 : 0, closes: s.bars.slice(-SPARK).map((b) => b[4]), ...(symbols.length ? {} : { sample: true }) };
     });
   return { symbols: shown, movers, news };
 }

@@ -93,7 +93,13 @@ function Trending({ id, title, items }: { id: string; title: string; items: Land
       </h2>
       <div className="lp-rail">
         {items.map((m) => (
-          <Link key={m.ticker} href="/signup" className="lp-card" style={{ color: "var(--text)" }} title={`Sign up to open the ${m.ticker} chart`}>
+          <Link
+            key={m.ticker}
+            href={m.sample ? "/signup" : `/stock/${encodeURIComponent(m.ticker)}`}
+            className="lp-card"
+            style={{ color: "var(--text)" }}
+            title={m.sample ? `Sign up to open the ${m.ticker} chart` : `Open ${m.ticker}: price, chart and AI outlook`}
+          >
             <span className="flex items-center gap-2.5">
               <Badge ticker={m.ticker} />
               <span className="min-w-0">

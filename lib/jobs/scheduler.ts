@@ -10,6 +10,7 @@ import { getSettings } from "../settings";
 import { isMarketOpen, isWeekday, MARKET_TZ, nyToday } from "../market/hours";
 import { pruneOldQuotes, refreshCandles, refreshCompanyNews, refreshEarnings, refreshMarketNews, refreshQuote } from "../data/cache";
 import { refreshProfileIfOld } from "../portfolio";
+import { loadFundamentals } from "../data/fundamentals";
 import { aiConfigured } from "../ai/client";
 import { overBudget } from "../ai/budget";
 import { runMarketBrief } from "../ai/jobs/marketBrief";
@@ -94,8 +95,10 @@ export async function startScheduler() {
     for (const st of await allStocks()) {
       await refreshEarnings(st.id, st.ticker);
       await refreshProfileIfOld(st.id, st.ticker, st.profileFetchedAt);
+      // Stores a fresh copy for the public stock page's key figures.
+      if (!isCrypto(st.ticker)) await loadFundamentals(st.ticker).catch(() => null);
     }
-    return "earnings and profiles refreshed";
+    return "earnings, profiles and fundamentals refreshed";
   });
   add("brief-morning", s.briefMorning, () => briefAndScore("morning"));
   add("brief-midday", s.briefMidday, () => briefAndScore("midday"));
