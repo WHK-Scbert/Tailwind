@@ -83,6 +83,8 @@ export interface Fundamentals {
   source: "yahoo" | "sample";
   fetchedAt: string; // ISO
   currency: string | null;
+  /** Company name when the source reports one. */
+  name?: string | null;
   valuation: {
     marketCap: number | null;
     enterpriseValue: number | null;
