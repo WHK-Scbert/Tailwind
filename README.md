@@ -126,6 +126,12 @@ npm run dev:demo
 
 This creates `data/demo.pglite` with six sample stocks (NVDA, JPM, XOM, AAPL, MSFT, UNH), made-up prices and headlines, a sample market brief and sample scores, all labelled "sample". Nothing is written by Claude, and the real database is not touched. Adding a ticker in demo mode works with made-up data; scoring falls back to code-only scores because Claude is not configured.
 
+## Public stock pages
+
+Anyone can open `/stock/AAPL` without an account. A visitor sees the price, a zoomable chart, the outlook score with what drives it and the biggest forces on the stock, key figures, recent headlines, and the opening paragraph of the AI analysis. The bull case, bear case, what to watch and how market forces reach the stock stay locked behind a free sign-up; the page shows only how many points each holds. A signed-in account that doesn't follow the stock sees the same page with an "Add to watchlist" button.
+
+The pages read only stored data (`lib/publicStock.ts`), like the landing page, so visitors and search crawlers cost no data-provider or Claude calls. Key figures use the fundamentals last stored by a member's visit or by the scheduler's earnings job. Every stock with 20 or more stored days is listed in `/sitemap.xml`, and each page sets a title, description and canonical link from `SITE_URL`.
+
 ## Chart workspace
 
 The **Chart** page (`/chart/[ticker]`, also in the top navigation) gives the chart the whole window, with a watchlist of your portfolio on the right and a symbol switcher: click the ticker or just start typing one, and Alt+↑ / Alt+↓ steps through the list. The same workspace also sits in the Chart tab of every stock, with a Full chart link. It is a full charting workspace (`components/chart/`), built on the open-source [Lightweight Charts](https://github.com/tradingview/lightweight-charts) library with Tailwind's own interface.

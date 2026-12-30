@@ -56,7 +56,11 @@ function Spark({ bars }: { bars: LandingBar[] }) {
   );
 }
 
-export function LandingChart({ symbols }: { symbols: LandingSymbol[] }) {
+/**
+ * `list: false` draws one stock without the market list (the public stock page).
+ * `cta` replaces the footer's sign-up button and line.
+ */
+export function LandingChart({ symbols, list = true, cta }: { symbols: LandingSymbol[]; list?: boolean; cta?: { href: string; label: string; note: string } }) {
   const [ticker, setTicker] = useState(symbols[0].ticker);
   const [range, setRange] = useState<RangeLabel>("6M");
   const [kind, setKind] = useState<Kind>("area");
@@ -167,7 +171,7 @@ export function LandingChart({ symbols }: { symbols: LandingSymbol[] }) {
         </div>
       </div>
 
-      <div className="term-body">
+      <div className="term-body" style={list ? undefined : { gridTemplateColumns: "minmax(0, 1fr)" }}>
         <div className="relative min-w-0">
           <p className="term-legend num" aria-hidden>
             <span>{shown[0]}</span>
@@ -200,6 +204,7 @@ export function LandingChart({ symbols }: { symbols: LandingSymbol[] }) {
           <div ref={box} className="term-chart" />
         </div>
 
+        {list && (
         <aside className="term-list" aria-label="Markets">
           <p className="term-list-head">
             <span>Symbol</span>
@@ -235,14 +240,13 @@ export function LandingChart({ symbols }: { symbols: LandingSymbol[] }) {
             to chart any stock.
           </p>
         </aside>
+        )}
       </div>
 
       <div className="term-foot">
-        <p className="min-w-0 text-sm text-fg2">
-          Drag to pan, scroll to zoom. The full chart adds 70 drawing tools, indicators, backtests and AI analysis.
-        </p>
-        <Link href="/signup" className="btn btn-primary shrink-0 whitespace-nowrap">
-          Open the full chart
+        <p className="min-w-0 text-sm text-fg2">{cta?.note ?? "Drag to pan, scroll to zoom. The full chart adds 70 drawing tools, indicators, backtests and AI analysis."}</p>
+        <Link href={cta?.href ?? "/signup"} className="btn btn-primary shrink-0 whitespace-nowrap">
+          {cta?.label ?? "Open the full chart"}
         </Link>
       </div>
       <p className="term-credit">

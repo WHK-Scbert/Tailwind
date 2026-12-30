@@ -1,10 +1,15 @@
-// Fundamentals are fetched on demand (they are not stored in the database) and kept in a
-// short in-memory cache, so opening the tab and asking Claude reuse one Yahoo call.
+// Fundamentals are fetched on demand and kept in a short in-memory cache, so opening the tab and
+// asking Claude reuse one Yahoo call. The last copy is also written to doc_cache for the public
+// stock page, which must not call a provider.
 // In fixture mode nothing leaves the machine: deterministic sample figures are returned.
 import type { Fundamentals } from "../types";
 import { dataMode } from "./composite";
 import { fixtureFundamentals } from "./fixture";
 import { getFundamentals } from "./yahoo";
+import { putDoc } from "./docCache";
+
+/** doc_cache kind of the last fundamentals fetched for a ticker. Public stock pages read it (lib/publicStock.ts). */
+export const FUNDAMENTALS_DOC = "fundamentals";
 
 const TTL_MS = 10 * 60_000;
 const MAX_ENTRIES = 200;
@@ -22,6 +27,8 @@ export async function loadFundamentals(ticker: string): Promise<Fundamentals> {
       .then((data) => {
         if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
         cache.set(key, { at: Date.now(), data });
+        // Kept for the public stock page, which must not call a provider itself. Best effort.
+        putDoc(FUNDAMENTALS_DOC, key, data).catch(() => {});
         return data;
       })
       .finally(() => inFlight.delete(key));
