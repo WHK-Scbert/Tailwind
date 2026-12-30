@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import "@fontsource-variable/inter";
+// Thai glyphs: Inter has none, so Thai text falls through to Noto Sans Thai.
+import "@fontsource-variable/noto-sans-thai";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/archivo/wdth.css";
 import "@fontsource/instrument-serif/400.css";

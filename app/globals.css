@@ -87,8 +87,8 @@
   --color-neutral: var(--neutral);
   --color-warn: var(--warn);
   --radius-card: var(--radius-card);
-  --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Inter Variable", Inter, "Noto Sans Thai Variable", "Noto Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace, "Noto Sans Thai Variable";
   --font-serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
 }
 
@@ -1170,4 +1170,10 @@ body:has(.landing) {
       animation-timing-function: linear;
     }
   }
+}
+
+/* Thai has no capitals, and letter spacing pulls its vowel and tone marks apart. */
+:lang(th) .eyebrow {
+  letter-spacing: 0;
+  text-transform: none;
 }
