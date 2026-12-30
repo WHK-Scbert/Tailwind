@@ -3,9 +3,10 @@
 // drawing with invented companies and numbers, and says so.
 import Link from "next/link";
 import { isCrypto } from "@/lib/asset";
-import type { LandingData, LandingMover, LandingNews } from "@/lib/landing";
+import type { LandingData, LandingFeatured, LandingMover, LandingNews } from "@/lib/landing";
 import { PUBLIC_PLANS } from "@/lib/plans";
-import { BlackHole } from "./BlackHole";
+import { formatSigned, scoreLabel, timeAgo } from "@/lib/ui";
+import { HeroSearch } from "./HeroSearch";
 import { LandingChart } from "./LandingChart";
 
 function ago(iso: string, now: number): string {
@@ -248,6 +249,120 @@ function Tool({ title, body, children }: { title: string; body: string; children
   );
 }
 
+/** Up to four stored tickers to offer under the search box, the featured one first. */
+function heroExamples(data: LandingData): string[] {
+  const list = [data.featured?.ticker, ...data.movers.filter((m) => !isCrypto(m.ticker)).map((m) => m.ticker), ...data.tickers.map((t) => t.ticker)];
+  return [...new Set(list.filter((t): t is string => Boolean(t)))].slice(0, 4);
+}
+
+/** A bar from the centre line: right for a tailwind, left for a headwind. Paired with the number as text. */
+function HeroBar({ score }: { score: number }) {
+  const w = (Math.min(5, Math.abs(score)) / 5) * 50;
+  return (
+    <span className="hsc-track" aria-hidden>
+      {score !== 0 && <span className="hsc-bar" style={{ width: `${w}%`, background: score > 0 ? "var(--pos-mid)" : "var(--neg-mid)", ...(score > 0 ? { left: "50%" } : { right: "50%" }) }} />}
+    </span>
+  );
+}
+
+const tone = (n: number) => (n > 0 ? "var(--pos-mid)" : n < 0 ? "var(--neg-mid)" : "var(--text-2)");
+const signed = (n: number) => formatSigned(n).replace("-", "−");
+
+/** The sample reading used before anything has been scored. Invented company and numbers, and labelled so. */
+const SAMPLE_FEATURED: LandingFeatured = {
+  ticker: "ALFA",
+  name: "Sample Semiconductor Co.",
+  last: null,
+  pct: null,
+  outlook: 2,
+  parts: [
+    { label: "Market forces", score: 1 },
+    { label: "News", score: 3 },
+    { label: "Earnings", score: 2 },
+    { label: "Technicals", score: 1 },
+  ],
+  forces: FACTORS.slice(0, 4).map((f) => ({ factor: f.name, score: f.score, weight: 0 })),
+  reason: "Demand outweighs the export risk, for now.",
+  confidence: "medium",
+  runAt: "",
+  sample: true,
+};
+
+/** The hero's product shot: a real stored score for one stock, broken into the parts and forces behind it. */
+function HeroScore({ featured, now }: { featured: LandingFeatured | null; now: number }) {
+  const f = featured ?? SAMPLE_FEATURED;
+  const invented = !featured;
+  return (
+    <figure className="hsc" aria-labelledby="hsc-cap">
+      <figcaption id="hsc-cap" className="hsc-head">
+        <span className="min-w-0">
+          <span className="num block text-lg font-semibold leading-tight">{f.ticker}</span>
+          <span className="block truncate text-xs text-fg2">{f.name}</span>
+        </span>
+        {f.last !== null && (
+          <span className="num shrink-0 text-right">
+            <span className="block text-base font-semibold">${money(f.last)}</span>
+            {f.pct !== null && (
+              <span className="block text-xs" style={{ color: tone(f.pct) }}>
+                {pct(f.pct)}
+              </span>
+            )}
+          </span>
+        )}
+      </figcaption>
+
+      <div className="hsc-outlook">
+        <span className="hsc-big num" style={{ color: tone(f.outlook) }} aria-label={`Outlook ${signed(f.outlook)} out of 5`}>
+          {signed(f.outlook)}
+        </span>
+        <span className="min-w-0">
+          <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-fg3">Outlook · {scoreLabel(f.outlook)}</span>
+          <span className="mt-1 block text-sm leading-snug">&ldquo;{f.reason}&rdquo;</span>
+        </span>
+      </div>
+
+      <ul className="hsc-parts">
+        {f.parts.map((p) => (
+          <li key={p.label}>
+            <span className="truncate text-fg2">{p.label}</span>
+            <HeroBar score={p.score} />
+            <span className="num text-right font-semibold" style={{ color: tone(p.score) }}>
+              {signed(p.score)}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {f.forces.length > 0 && (
+        <div className="hsc-forces">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-fg3">Forces on {f.ticker} today</p>
+          <ul>
+            {f.forces.map((x) => (
+              <li key={x.factor} className="pill" style={x.score === 0 ? undefined : ({ "--tone": tone(x.score) } as React.CSSProperties)}>
+                {x.factor}
+                <span className="num">{signed(x.score)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="hsc-foot">
+        <span className="text-xs text-fg3">
+          {invented
+            ? "Invented company and scores, to show the layout"
+            : `${f.sample ? "Sample data, not written by Claude" : "Scored by Claude"}${f.runAt ? ` · ${timeAgo(f.runAt, now)}` : ""} · ${f.confidence} confidence`}
+        </span>
+        {!invented && (
+          <Link href={`/stock/${encodeURIComponent(f.ticker)}`} className="hsc-link">
+            Open {f.ticker} →
+          </Link>
+        )}
+      </div>
+    </figure>
+  );
+}
+
 const yes = (v: boolean) => (v ? "Included" : "Not included");
 
 export function Landing({ data, now }: { data: LandingData; now: number }) {
@@ -271,16 +386,25 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
   return (
     <div className="landing">
       <section className="lp-hero" aria-labelledby="hero-h">
-        <BlackHole />
         <div className="lp-hero-in">
-          <h1 id="hero-h" className="display">
-            See the whole market before you move
-          </h1>
-          <p>Charts for any stock or cryptocurrency, with research that explains what is pushing the price.</p>
-          <Link href="/signup" className="lp-cta">
-            Get started for free
-          </Link>
-          <span className="lp-hero-note">Free plan, no card needed</span>
+          <div className="lp-hero-copy">
+            <p className="lp-kicker">AI stock research, written by Claude</p>
+            <h1 id="hero-h" className="display">
+              Know what&apos;s <span className="lp-hl">pushing</span> every stock.
+            </h1>
+            <p className="lp-lede">
+              Tailwind reads the news, earnings, chart and market forces behind a stock, scores each one from −5 to +5, and shows the sources. One number, and every
+              reason behind it.
+            </p>
+            <HeroSearch tickers={data.tickers} examples={heroExamples(data)} />
+            <div className="lp-hero-actions">
+              <Link href="/signup" className="lp-cta">
+                Get started for free
+              </Link>
+              <span className="lp-hero-note">Free plan, no card needed</span>
+            </div>
+          </div>
+          <HeroScore featured={data.featured} now={now} />
         </div>
       </section>
 
