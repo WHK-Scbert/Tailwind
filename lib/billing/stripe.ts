@@ -7,7 +7,7 @@ import Stripe from "stripe";
 import { getDb } from "../db";
 import { users } from "../db/schema";
 import { BadRequestError } from "../errors";
-import { AI_PACK, PLANS, canBuyAiPack, planOf, type PlanId } from "../plans";
+import { AI_PACK, PLANS, canBuyAiPack, planOf, type BillingInterval, type PlanId } from "../plans";
 import { grantAiPack } from "../auth/users";
 
 export type PaidPlan = "plus" | "pro";
@@ -16,7 +16,10 @@ export const isPaidPlan = (v: unknown): v is PaidPlan => PAID.includes(v as Paid
 
 /** Tags our Checkout Sessions in the Stripe Dashboard. */
 const INTEGRATION_ID = "tailwind-plans-qhzvkmtr";
-const lookupKey = (plan: PaidPlan) => `tailwind_${plan}_monthly`;
+const INTERVALS: readonly BillingInterval[] = ["month", "year"];
+const lookupKey = (plan: PaidPlan, interval: BillingInterval) => `tailwind_${plan}_${interval === "year" ? "yearly" : "monthly"}`;
+/** STRIPE_PRICE_PLUS and STRIPE_PRICE_PRO are the monthly prices; STRIPE_PRICE_PLUS_YEARLY and STRIPE_PRICE_PRO_YEARLY the yearly ones. */
+const priceEnv = (plan: PaidPlan, interval: BillingInterval) => process.env[`STRIPE_PRICE_${plan.toUpperCase()}${interval === "year" ? "_YEARLY" : ""}`];
 
 export class BillingNotConfiguredError extends Error {
   constructor() {
@@ -37,40 +40,53 @@ export function getStripe(): Stripe {
   return client;
 }
 
-const priceIds = new Map<PaidPlan, string>();
+const priceIds = new Map<string, string>();
 
 /**
- * The monthly price for a plan. Uses STRIPE_PRICE_PLUS / STRIPE_PRICE_PRO when set; otherwise
- * finds the price by its lookup key and creates the product and price the first time.
+ * The monthly or yearly price for a plan. Uses the STRIPE_PRICE_* variables when set; otherwise
+ * finds the price by its lookup key and creates it the first time. Both prices of a plan share one product.
  */
-export async function priceFor(plan: PaidPlan): Promise<string> {
-  const fromEnv = process.env[`STRIPE_PRICE_${plan.toUpperCase()}`];
+export async function priceFor(plan: PaidPlan, interval: BillingInterval = "month"): Promise<string> {
+  const fromEnv = priceEnv(plan, interval);
   if (fromEnv) return fromEnv;
-  const cached = priceIds.get(plan);
+  const key = lookupKey(plan, interval);
+  const cached = priceIds.get(key);
   if (cached) return cached;
   const stripe = getStripe();
-  const found = await stripe.prices.list({ lookup_keys: [lookupKey(plan)], active: true, limit: 1 });
+  const found = await stripe.prices.list({ lookup_keys: [key], active: true, limit: 1 });
   let id = found.data[0]?.id;
   if (!id) {
     const p = PLANS[plan];
+    const amount = interval === "year" ? p.yearlyUsd : p.priceUsd;
+    if (!amount) throw new BadRequestError(`${p.name} has no ${interval === "year" ? "yearly" : "monthly"} price.`);
+    // Reuse the plan's product when the other interval already made one.
+    const sibling = await stripe.prices.list({ lookup_keys: INTERVALS.filter((i) => i !== interval).map((i) => lookupKey(plan, i)), limit: 1 });
+    const siblingProduct = sibling.data[0]?.product;
+    const product = typeof siblingProduct === "string" ? siblingProduct : siblingProduct?.id;
     const price = await stripe.prices.create({
       currency: "usd",
-      unit_amount: Math.round((p.priceUsd ?? 0) * 100),
-      recurring: { interval: "month" },
-      lookup_key: lookupKey(plan),
-      product_data: { name: `Tailwind ${p.name}` },
-      metadata: { plan },
+      unit_amount: Math.round(amount * 100),
+      recurring: { interval },
+      lookup_key: key,
+      ...(product ? { product } : { product_data: { name: `Tailwind ${p.name}` } }),
+      metadata: { plan, interval },
     });
     id = price.id;
   }
-  priceIds.set(plan, id);
+  priceIds.set(key, id);
   return id;
 }
 
-async function planOfPrice(price: Stripe.Price | undefined): Promise<PaidPlan | null> {
+/** Which plan a Stripe price pays for, and how often. Null for a price that is not one of ours. */
+export function planOfPrice(price: Stripe.Price | undefined, env: Record<string, string | undefined> = process.env): { plan: PaidPlan; interval: BillingInterval } | null {
   if (!price) return null;
+  const interval: BillingInterval = price.recurring?.interval === "year" ? "year" : "month";
   for (const plan of PAID) {
-    if (price.lookup_key === lookupKey(plan) || price.metadata?.plan === plan || price.id === process.env[`STRIPE_PRICE_${plan.toUpperCase()}`]) return plan;
+    for (const i of INTERVALS) {
+      const fromEnv = env[`STRIPE_PRICE_${plan.toUpperCase()}${i === "year" ? "_YEARLY" : ""}`];
+      if (price.lookup_key === lookupKey(plan, i) || (fromEnv && price.id === fromEnv)) return { plan, interval: i };
+    }
+    if (price.metadata?.plan === plan) return { plan, interval };
   }
   return null;
 }
@@ -94,18 +110,18 @@ const LIVE = new Set<Stripe.Subscription.Status>(["active", "trialing", "past_du
  * Starts or changes a paid plan. With no subscription yet: a Checkout page to pay on.
  * With one already running: the subscription moves to the new price and Stripe prorates.
  */
-export async function startPlan(userId: number, plan: PaidPlan, origin: string): Promise<{ url: string } | { changed: true }> {
+export async function startPlan(userId: number, plan: PaidPlan, origin: string, interval: BillingInterval = "month"): Promise<{ url: string } | { changed: true }> {
   const stripe = getStripe();
   const u = await userRow(userId);
   if (u.plan === "owner") throw new BadRequestError("The owner account has every feature already.");
-  const price = await priceFor(plan);
+  const price = await priceFor(plan, interval);
 
   if (u.stripeSubscriptionId) {
     const sub = await stripe.subscriptions.retrieve(u.stripeSubscriptionId).catch(() => null);
     if (sub && LIVE.has(sub.status)) {
       const item = sub.items.data[0];
       if (item.price.id !== price) {
-        await stripe.subscriptions.update(sub.id, { items: [{ id: item.id, price }], cancel_at_period_end: false, metadata: { user_id: String(u.id), plan } });
+        await stripe.subscriptions.update(sub.id, { items: [{ id: item.id, price }], cancel_at_period_end: false, metadata: { user_id: String(u.id), plan, interval } });
       }
       await syncSubscription(sub.id);
       return { changed: true };
@@ -117,7 +133,7 @@ export async function startPlan(userId: number, plan: PaidPlan, origin: string):
     customer: await customerFor(u),
     line_items: [{ price, quantity: 1 }],
     client_reference_id: String(u.id),
-    subscription_data: { metadata: { user_id: String(u.id), plan } },
+    subscription_data: { metadata: { user_id: String(u.id), plan, interval } },
     integration_identifier: INTEGRATION_ID,
     success_url: `${origin}/plans?paid=1`,
     cancel_url: `${origin}/plans`,
@@ -194,13 +210,24 @@ export async function syncSubscription(subscriptionId: string): Promise<void> {
   // An older, ended subscription must not undo a newer one.
   if (u.stripeSubscriptionId && u.stripeSubscriptionId !== sub.id && !LIVE.has(sub.status)) return;
 
-  const paid = LIVE.has(sub.status) ? await planOfPrice(sub.items.data[0]?.price) : null;
-  const set: { stripeCustomerId: string; stripeSubscriptionId: string | null; plan?: PlanId; requestedPlan?: null } = {
+  const live = LIVE.has(sub.status);
+  const paid = live ? planOfPrice(sub.items.data[0]?.price) : null;
+  const set: {
+    stripeCustomerId: string;
+    stripeSubscriptionId: string | null;
+    billingInterval: BillingInterval | null;
+    subscribedAt?: string;
+    plan?: PlanId;
+    requestedPlan?: null;
+  } = {
     stripeCustomerId: customerId,
-    stripeSubscriptionId: LIVE.has(sub.status) ? sub.id : null,
+    stripeSubscriptionId: live ? sub.id : null,
+    billingInterval: paid?.interval ?? null,
   };
+  // The refund window counts from the start of this subscription.
+  if (live) set.subscribedAt = new Date(sub.start_date * 1000).toISOString();
   if (u.plan !== "owner") {
-    if (paid) Object.assign(set, { plan: paid, requestedPlan: null });
+    if (paid) Object.assign(set, { plan: paid.plan, requestedPlan: null });
     // Ended or never paid: back to Free. "incomplete" is a first payment still in progress.
     else if (sub.status !== "incomplete" && u.stripeSubscriptionId === sub.id) set.plan = "free";
   }

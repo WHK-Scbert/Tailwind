@@ -1,14 +1,14 @@
 // Plans. Public: a visitor compares plans; a signed-in account sees its usage and changes plan here.
 import type { Metadata } from "next";
 import { eq, sql } from "drizzle-orm";
-import { AccountsTable, OwnerCodeForm } from "@/components/AccountPanels";
+import { AccountsTable, OwnerCodeForm, RefundRequest } from "@/components/AccountPanels";
 import { PlanCards } from "@/components/PlanCards";
 import { billingConfigured } from "@/lib/billing/stripe";
 import { aiUsedToday, currentAccount } from "@/lib/auth/users";
 import { getDb } from "@/lib/db";
 import { userStocks } from "@/lib/db/schema";
 import { BuyAiPack } from "@/components/BuyAiPack";
-import { PLANS, canBuyAiPack } from "@/lib/plans";
+import { AI_PACK, PLANS, REFUND_DAYS, TRIAL, canBuyAiPack, trialDaysLeft } from "@/lib/plans";
 
 export const metadata: Metadata = { title: "Plans · Tailwind" };
 export const dynamic = "force-dynamic";
@@ -31,6 +31,40 @@ function Meter({ label, used, limit }: { label: string; used: number; limit: num
   );
 }
 
+const trialPlan = PLANS[TRIAL.plan];
+
+/** Answers to what people ask before they pay. Kept to what the site really does. */
+const FAQ: { q: string; a: string }[] = [
+  {
+    q: "How does the free trial work?",
+    a: `Every new account gets ${trialPlan.name} free for ${TRIAL.days} days. You don't add a card, so nothing can be charged. When the ${TRIAL.days} days are up your account moves to Free on its own, unless you subscribed.`,
+  },
+  {
+    q: "What happens to my stocks when the trial ends?",
+    a: `They stay on your watchlist, with their scores and research. On Free you can't add more until you're under ${PLANS.free.stocks} stocks, and the ${trialPlan.name} tools close until you subscribe.`,
+  },
+  {
+    q: "How much do I save with yearly billing?",
+    a: `Two months. ${PLANS.plus.name} is $${PLANS.plus.yearlyUsd} a year instead of $${(PLANS.plus.priceUsd ?? 0) * 12}, and ${PLANS.pro.name} is $${PLANS.pro.yearlyUsd} instead of $${(PLANS.pro.priceUsd ?? 0) * 12}. You can switch between monthly and yearly at any time, and the difference is prorated.`,
+  },
+  {
+    q: "Can I get my money back?",
+    a: `Yes. Ask within ${REFUND_DAYS} days of your first payment, from this page, and you get a full refund, monthly or yearly. Your account moves to Free.`,
+  },
+  {
+    q: "How do I cancel?",
+    a: "Open Manage billing on this page and cancel. You keep the plan until the end of the period you paid for, and it doesn't renew.",
+  },
+  {
+    q: "What counts as an AI request?",
+    a: `Each thing you ask Claude to do on the spot, such as an analysis, a chat reply, a chart read or a deep research report. Scores and data refreshed overnight don't count. The allowance resets at midnight New York time, and ${PLANS.plus.name} and ${PLANS.pro.name} can buy ${AI_PACK.requests} extra requests for $${AI_PACK.priceUsd} if a day runs out.`,
+  },
+  {
+    q: "Is my payment safe?",
+    a: "Payments go through Stripe. Your card details go to Stripe directly and never reach Tailwind.",
+  },
+];
+
 export default async function PlansPage() {
   const account = await currentAccount();
   let usage: { ai: number; stocks: number } | null = null;
@@ -50,6 +84,17 @@ export default async function PlansPage() {
         <p className="eyebrow">Plans</p>
         <h1 className="serif mt-3 text-4xl sm:text-5xl">Start free. Grow when your watchlist does.</h1>
         <p className="mt-3 text-fg2">Every plan has the full chart workspace. Plans differ in how many stocks you follow and how much AI research you run each day.</p>
+        <ul className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm">
+          <li>
+            <span aria-hidden style={{ color: "var(--pos-mid)" }}>✓</span> {TRIAL.days}-day {trialPlan.name} trial, no card
+          </li>
+          <li>
+            <span aria-hidden style={{ color: "var(--pos-mid)" }}>✓</span> 2 months free when you pay yearly
+          </li>
+          <li>
+            <span aria-hidden style={{ color: "var(--pos-mid)" }}>✓</span> {REFUND_DAYS}-day money-back guarantee
+          </li>
+        </ul>
       </header>
 
       {account && plan && usage && (
@@ -59,7 +104,11 @@ export default async function PlansPage() {
               Your account
             </h2>
             <p className="text-sm text-fg2">
-              {account.email} · <span className="font-medium text-fg">{plan.name} plan</span>
+              {account.email} ·{" "}
+              <span className="font-medium text-fg">
+                {plan.name} {account.onTrial ? `free trial, ${trialDaysLeft(account.trialEndsAt)} days left` : "plan"}
+                {account.billingInterval && !account.onTrial ? `, billed ${account.billingInterval === "year" ? "yearly" : "monthly"}` : ""}
+              </span>
             </p>
           </div>
           <div className="mt-4 grid gap-6 sm:grid-cols-2">
@@ -74,10 +123,44 @@ export default async function PlansPage() {
               {billing ? <BuyAiPack /> : <p className="text-sm text-fg3">Online payment is not set up yet.</p>}
             </div>
           )}
+          {(account.refundable || account.refundRequestedAt) && (
+            <div className="mt-5 border-t border-hair pt-4">
+              <RefundRequest requestedAt={account.refundRequestedAt} />
+            </div>
+          )}
         </section>
       )}
 
-      <PlanCards billing={billing} account={account ? { plan: account.plan, requestedPlan: account.requestedPlan, subscribed: account.subscribed } : null} />
+      <PlanCards
+        billing={billing}
+        account={
+          account
+            ? {
+                plan: account.plan,
+                requestedPlan: account.requestedPlan,
+                subscribed: account.subscribed,
+                onTrial: account.onTrial,
+                trialEndsAt: account.trialEndsAt,
+                trialAvailable: account.trialAvailable,
+                billingInterval: account.billingInterval,
+              }
+            : null
+        }
+      />
+
+      <section aria-labelledby="faq-h" className="mx-auto max-w-3xl pt-4">
+        <h2 id="faq-h" className="serif text-center text-3xl">
+          Questions before you pay
+        </h2>
+        <div className="mt-6 divide-y divide-hair border-y border-hair">
+          {FAQ.map((f) => (
+            <details key={f.q} className="py-4">
+              <summary className="cursor-pointer font-medium">{f.q}</summary>
+              <p className="mt-2 pl-5 text-sm text-fg2">{f.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
 
       {account?.plan === "owner" && <AccountsTable />}
       {account && account.plan !== "owner" && <OwnerCodeForm />}

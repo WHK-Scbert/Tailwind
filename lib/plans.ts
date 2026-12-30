@@ -8,6 +8,8 @@ export interface Plan {
   name: string;
   /** Monthly price in US dollars. Null for a plan that is not sold. */
   priceUsd: number | null;
+  /** Yearly price in US dollars, about two months free. Null for a plan with no yearly price. */
+  yearlyUsd: number | null;
   blurb: string;
   /** Most stocks on the watchlist. */
   stocks: number;
@@ -29,6 +31,7 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "free",
     name: "Free",
     priceUsd: 0,
+    yearlyUsd: null,
     blurb: "Try the whole workspace on a few stocks.",
     stocks: 3,
     aiPerDay: 5,
@@ -42,6 +45,7 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "plus",
     name: "Plus",
     priceUsd: 12,
+    yearlyUsd: 120,
     blurb: "For an active watchlist.",
     stocks: 15,
     aiPerDay: 50,
@@ -55,6 +59,7 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "pro",
     name: "Pro",
     priceUsd: 29,
+    yearlyUsd: 290,
     blurb: "Deep research, every day.",
     stocks: 50,
     aiPerDay: 200,
@@ -68,6 +73,7 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "owner",
     name: "Owner",
     priceUsd: null,
+    yearlyUsd: null,
     blurb: "Runs this site.",
     stocks: 100000,
     aiPerDay: 100000,
@@ -78,6 +84,35 @@ export const PLANS: Record<PlanId, Plan> = {
     features: ["No limits", "Site settings, costs and accounts"],
   },
 };
+
+export type BillingInterval = "month" | "year";
+export const isBillingInterval = (v: unknown): v is BillingInterval => v === "month" || v === "year";
+
+/** Months a yearly plan saves against paying monthly, rounded down: "2 months free". */
+export function monthsFree(p: Plan): number {
+  if (!p.priceUsd || !p.yearlyUsd) return 0;
+  return Math.floor((p.priceUsd * 12 - p.yearlyUsd) / p.priceUsd + 1e-9);
+}
+
+/** A yearly price shown per month, to the cent: $120 a year is $10 a month. */
+export function yearlyPerMonth(p: Plan): number | null {
+  return p.yearlyUsd ? Math.round((p.yearlyUsd / 12) * 100) / 100 : null;
+}
+
+/**
+ * The free trial: every new account gets the trial plan for this many days, with no card.
+ * When it ends the account is on Free again, unless it subscribed. One trial per account.
+ */
+export const TRIAL = { plan: "plus", days: 7 } as const satisfies { plan: PlanId; days: number };
+
+/** Whole days left in a trial, counting a part day as one. */
+export function trialDaysLeft(endsAt: string | null | undefined, now = Date.now()): number {
+  if (!endsAt) return 0;
+  return Math.max(0, Math.ceil((Date.parse(endsAt) - now) / 86400_000));
+}
+
+/** Days in which a first payment can be refunded in full. */
+export const REFUND_DAYS = 30;
 
 /** Extra AI requests a Plus or Pro account can buy once. They are used after the day's allowance and never expire. */
 export const AI_PACK = { requests: 100, priceUsd: 10 } as const;

@@ -72,7 +72,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         </p>
       )}
       <button className="btn btn-primary w-full !py-2.5" disabled={busy || !email || password.length < (signup ? 8 : 1)}>
-        {busy ? "One moment…" : signup ? "Create free account" : "Sign in"}
+        {busy ? "One moment…" : signup ? "Start free trial" : "Sign in"}
       </button>
       <p className="text-center text-sm text-fg2">
         {signup ? (

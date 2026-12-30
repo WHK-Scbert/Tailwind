@@ -2,14 +2,33 @@
 // Shown when someone on the Free plan opens a paid chart tool: the paid plans, with a way to pay.
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { PLANS, type PlanId } from "@/lib/plans";
+import { PLANS, REFUND_DAYS, TRIAL, monthsFree, type PlanId } from "@/lib/plans";
 import { api } from "../States";
 import { Icon, ICON_BTN } from "./icons";
 
 const PAID: PlanId[] = ["plus", "pro"];
 
 export function UpgradeDialog({ what, onClose }: { what: string; onClose: () => void }) {
-  const [busy, setBusy] = useState<PlanId | null>(null);
+  const [busy, setBusy] = useState<PlanId | "trial" | null>(null);
+  const [trialAvailable, setTrialAvailable] = useState(false);
+
+  // A Free account that never had the trial can open everything for a week, no card.
+  useEffect(() => {
+    let live = true;
+    api<{ account: { trialAvailable?: boolean } }>("/api/account").then((r) => {
+      if (live && r.ok) setTrialAvailable(Boolean(r.data.account.trialAvailable));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const startTrial = async () => {
+    setBusy("trial");
+    const r = await api("/api/account", { method: "POST", body: JSON.stringify({ action: "trial" }) });
+    if (r.ok) window.location.reload();
+    else window.location.href = "/plans";
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -42,6 +61,19 @@ export function UpgradeDialog({ what, onClose }: { what: string; onClose: () => 
             <Icon name="close" size={16} />
           </button>
         </div>
+        {trialAvailable && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4">
+            <p className="text-sm">
+              <span className="font-medium">
+                Try {PLANS[TRIAL.plan].name} free for {TRIAL.days} days.
+              </span>{" "}
+              <span className="text-fg2">No card. You move back to Free on your own when it ends.</span>
+            </p>
+            <button className="btn btn-primary" disabled={busy !== null} onClick={startTrial}>
+              {busy === "trial" ? "Starting…" : "Start free trial"}
+            </button>
+          </div>
+        )}
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {PAID.map((id) => {
             const p = PLANS[id];
@@ -51,6 +83,11 @@ export function UpgradeDialog({ what, onClose }: { what: string; onClose: () => 
                 <p className="mt-1">
                   <span className="num text-2xl font-semibold">${p.priceUsd}</span> <span className="text-sm text-fg2">a month</span>
                 </p>
+                {p.yearlyUsd && (
+                  <p className="text-xs text-fg2">
+                    or ${p.yearlyUsd} a year, {monthsFree(p)} months free
+                  </p>
+                )}
                 <ul className="mt-3 flex-1 space-y-1.5 text-sm">
                   {p.features.map((f) => (
                     <li key={f} className="flex gap-2">
@@ -61,7 +98,7 @@ export function UpgradeDialog({ what, onClose }: { what: string; onClose: () => 
                     </li>
                   ))}
                 </ul>
-                <button className={`btn mt-4 w-full ${id === "plus" ? "btn-primary" : ""}`} disabled={busy !== null} onClick={() => choose(id)}>
+                <button className={`btn mt-4 w-full ${id === "plus" && !trialAvailable ? "btn-primary" : ""}`} disabled={busy !== null} onClick={() => choose(id)}>
                   {busy === id ? "Opening…" : `Choose ${p.name}`}
                 </button>
               </div>
@@ -72,7 +109,7 @@ export function UpgradeDialog({ what, onClose }: { what: string; onClose: () => 
           <Link href="/plans" className="underline">
             Compare all plans
           </Link>{" "}
-          · Cancel any time.
+          · Monthly or yearly · Cancel any time · {REFUND_DAYS}-day money-back guarantee
         </p>
       </div>
     </div>

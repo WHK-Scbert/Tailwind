@@ -2,11 +2,13 @@
 //   GET                              { account, plan, usage }
 //   POST { action: "plan", plan }    move to a plan (moving up is a request the owner approves)
 //   POST { action: "code", code }    enter the owner code
+//   POST { action: "trial" }         start the free trial (once per account, no card)
+//   POST { action: "refund" }        ask for a refund in the first 30 days of a paid plan
 import { NextResponse } from "next/server";
 import { sql, eq } from "drizzle-orm";
 import { apiError, handleError, readJson } from "@/lib/api";
 import { AuthRequiredError, uid } from "@/lib/auth/current";
-import { accountById, aiUsedToday, redeemOwnerCode, requestPlan } from "@/lib/auth/users";
+import { accountById, aiUsedToday, redeemOwnerCode, requestPlan, requestRefund, startTrial } from "@/lib/auth/users";
 import { getDb } from "@/lib/db";
 import { userStocks } from "@/lib/db/schema";
 import { PLANS } from "@/lib/plans";
@@ -34,7 +36,9 @@ export async function POST(req: Request) {
   try {
     if (body.action === "plan") await requestPlan(body.plan);
     else if (body.action === "code") await redeemOwnerCode(body.code);
-    else return apiError("bad_request", 'Send { action: "plan" } or { action: "code" }.', 400);
+    else if (body.action === "trial") await startTrial(await uid());
+    else if (body.action === "refund") await requestRefund();
+    else return apiError("bad_request", 'Send { action: "plan" }, { action: "code" }, { action: "trial" } or { action: "refund" }.', 400);
     return NextResponse.json(await view());
   } catch (e) {
     return handleError(e);
