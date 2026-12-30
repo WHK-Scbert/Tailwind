@@ -1,8 +1,8 @@
-// "Refresh now": refresh quotes and market news, run the market brief, then re-score the cards.
+// "Refresh now": refresh quotes, daily candles and market news, run the market brief, then re-score the cards.
 import { NextResponse } from "next/server";
 import { handleError, readJson } from "@/lib/api";
 import { listStocks } from "@/lib/queries";
-import { refreshQuote } from "@/lib/data/cache";
+import { refreshCandles, refreshQuote } from "@/lib/data/cache";
 import { aiConfigured } from "@/lib/ai/client";
 import { assertBudget } from "@/lib/ai/budget";
 import { runMarketBrief } from "@/lib/ai/jobs/marketBrief";
@@ -18,6 +18,8 @@ export async function POST(req: Request) {
     for (const s of await listStocks()) {
       try {
         await refreshQuote(s.id, s.ticker);
+        // Without the scheduler (Vercel), this is the only way new daily bars reach followed stocks.
+        await refreshCandles(s.id, s.ticker);
       } catch (e) {
         quoteErrors.push(`${s.ticker}: ${(e as Error).message}`);
       }
