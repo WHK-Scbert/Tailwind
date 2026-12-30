@@ -5,6 +5,9 @@ import { getDb } from "../db";
 import { candles, earnings, earningsCalendar, newsItems, quotes, stocks } from "../db/schema";
 import type { NewsItem } from "../types";
 import { getProvider } from "./composite";
+import { getDoc, isFresh, putDoc } from "./docCache";
+import { isCrypto } from "../asset";
+import { isMarketOpen, nyParts, nyToday } from "../market/hours";
 
 const DAY = 86400_000;
 
@@ -56,6 +59,45 @@ export async function refreshCandles(stockId: number, ticker: string) {
       });
   }
   return rows.length;
+}
+
+/** The newest daily bar that should be stored by now (New York dates). Holidays are not modelled. */
+export function expectedLastBar(ticker: string, now = new Date()): string {
+  if (isCrypto(ticker)) return nyToday(now);
+  // Before the open, today's bar does not exist yet: step back to the previous weekday.
+  let d = new Date(now);
+  const p = nyParts(d);
+  const beforeOpen = p.hour * 60 + p.minute < 9 * 60 + 30;
+  if (beforeOpen || p.weekday === "Sat" || p.weekday === "Sun") d = new Date(d.getTime() - DAY);
+  while (["Sat", "Sun"].includes(nyParts(d).weekday)) d = new Date(d.getTime() - DAY);
+  return nyToday(d);
+}
+
+const CANDLE_CHECK = "candles_checked";
+const CANDLE_CHECK_MS = 15 * 60_000;
+
+/**
+ * Brings stored daily candles up to date when they are behind, at most once per 15 minutes per stock.
+ * Without the scheduler (on Vercel it never runs) nothing else adds new days after a stock is added,
+ * so charts read through this. A provider error keeps the stored candles.
+ */
+export async function ensureFreshCandles(stockId: number, ticker: string) {
+  const db = await getDb();
+  const [lastRow] = await db.select({ date: candles.date }).from(candles).where(eq(candles.stockId, stockId)).orderBy(desc(candles.date)).limit(1);
+  const last = lastRow?.date ?? "";
+  // Today's bar is still moving while the market (or crypto) trades.
+  const live = last === nyToday() && (isCrypto(ticker) || isMarketOpen());
+  if (last >= expectedLastBar(ticker) && !live) return false;
+  const key = ticker.toUpperCase();
+  if (isFresh(await getDoc(CANDLE_CHECK, key), CANDLE_CHECK_MS)) return false;
+  await putDoc(CANDLE_CHECK, key, { last });
+  try {
+    await refreshCandles(stockId, ticker);
+    return true;
+  } catch (e) {
+    console.warn(`[candles] refresh for ${ticker} failed: ${(e as Error).message}`);
+    return false;
+  }
 }
 
 async function upsertNews(items: NewsItem[], stockId: number | null) {

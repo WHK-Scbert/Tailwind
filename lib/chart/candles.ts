@@ -3,7 +3,7 @@
 // opening the same chart again does not spend another provider call.
 import { validTicker } from "../asset";
 import { BadRequestError } from "../errors";
-import { getStockByTicker, loadCandles } from "../data/cache";
+import { ensureFreshCandles, getStockByTicker, loadCandles } from "../data/cache";
 import { getProvider } from "../data/composite";
 import { getDoc, isFresh, putDoc } from "../data/docCache";
 import { ProviderError } from "../data/provider";
@@ -40,6 +40,8 @@ export async function chartCandles(rawTicker: string): Promise<ChartCandles> {
   if (!validTicker(ticker)) throw new BadRequestError(`"${rawTicker}" is not a valid ticker.`);
 
   const stock = await getStockByTicker(ticker);
+  // Stored candles only grow when something fetches the missing days: do that here when they are behind.
+  if (stock) await ensureFreshCandles(stock.id, stock.ticker);
   if (stock && (await watches(stock.id))) {
     const view = await candleView(stock.id, "ALL");
     return { ticker, name: stock.name, watched: true, candles: view.candles.map(bar), earningsDates: view.earningsDates };
