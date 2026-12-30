@@ -2,19 +2,27 @@
 // The three plans side by side. Signed out: each leads to sign-up. Signed in: change or ask for a plan.
 import Link from "next/link";
 import { useState } from "react";
-import { PLANS, PUBLIC_PLANS, type PlanId } from "@/lib/plans";
+import { PLANS, PUBLIC_PLANS, REFUND_DAYS, TRIAL, monthsFree, trialDaysLeft, yearlyPerMonth, type BillingInterval, type PlanId } from "@/lib/plans";
 
 export interface PlanAccount {
   plan: PlanId;
   requestedPlan: PlanId | null;
   subscribed?: boolean;
+  onTrial?: boolean;
+  trialEndsAt?: string | null;
+  trialAvailable?: boolean;
+  billingInterval?: BillingInterval | null;
 }
+
+
+const money = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
 
 /** `billing`: Stripe is set up, so paid plans are bought online instead of requested. */
 export function PlanCards({ account: initial, billing = false }: { account: PlanAccount | null; billing?: boolean }) {
   const [account, setAccount] = useState(initial);
   const [busy, setBusy] = useState<PlanId | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [interval, setBillingInterval] = useState<BillingInterval>(initial?.billingInterval ?? "year");
 
   async function choose(plan: PlanId) {
     setBusy(plan);
@@ -43,7 +51,7 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
       const res = await fetch("/api/billing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(plan === "portal" ? { action: "portal" } : { action: "checkout", plan }),
+        body: JSON.stringify(plan === "portal" ? { action: "portal" } : { action: "checkout", plan, interval }),
       });
       const body = (await res.json().catch(() => null)) as { url?: string; changed?: boolean; error?: string } | null;
       if (res.ok && body?.url) return window.location.assign(body.url);
@@ -55,16 +63,54 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
     setBusy(null);
   }
 
-  const current = account ? PLANS[account.plan] : null;
+  async function startTrial() {
+    setBusy(TRIAL.plan);
+    setError(null);
+    try {
+      const res = await fetch("/api/account", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "trial" }) });
+      if (res.ok) return window.location.reload();
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      setError(body?.error ?? "Could not start the trial. Try again.");
+    } catch {
+      setError("Could not reach the server. Try again.");
+    }
+    setBusy(null);
+  }
+
+  const onTrial = Boolean(account?.onTrial);
+  // During the trial the account is really on Free: prices compare against that.
+  const current = account ? PLANS[onTrial ? "free" : account.plan] : null;
   const subscribed = Boolean(account?.subscribed);
+  const yearly = interval === "year";
+  const daysLeft = trialDaysLeft(account?.trialEndsAt);
 
   return (
     <div>
+      <div className="mb-6 flex flex-col items-center gap-2">
+        <div role="radiogroup" aria-label="Billing period" className="inline-flex rounded-full border border-line p-1 text-sm">
+          {(["month", "year"] as const).map((i) => (
+            <button
+              key={i}
+              role="radio"
+              aria-checked={interval === i}
+              onClick={() => setBillingInterval(i)}
+              className="rounded-full px-4 py-1.5 font-medium"
+              style={interval === i ? { background: "var(--accent)", color: "var(--on-accent)" } : { color: "var(--text)" }}
+            >
+              {i === "month" ? "Monthly" : "Yearly"}
+              {i === "year" && <span className="ml-1.5 text-xs opacity-80">2 months free</span>}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="grid gap-5 lg:grid-cols-3">
         {PUBLIC_PLANS.map((p) => {
           const featured = p.id === "plus";
-          const isCurrent = account?.plan === p.id;
+          const isCurrent = account?.plan === p.id && !onTrial;
+          const trialHere = onTrial && account?.plan === p.id;
+          const freeOnTrial = onTrial && p.id === "free";
           const asked = account?.requestedPlan === p.id;
+          const perMonth = yearly ? yearlyPerMonth(p) : p.priceUsd;
           const cheaper = current ? (p.priceUsd ?? 0) < (current.priceUsd ?? Infinity) : false;
           return (
             <section
@@ -82,8 +128,19 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
                 {p.name}
               </h3>
               <p className="mt-3 flex items-baseline gap-1.5">
-                <span className="num text-4xl font-semibold">${p.priceUsd}</span>
+                <span className="num text-4xl font-semibold">{money(perMonth ?? 0)}</span>
                 <span className="text-sm text-fg2">{p.priceUsd ? "a month" : "forever"}</span>
+              </p>
+              <p className="mt-1 h-5 text-xs text-fg2">
+                {p.priceUsd && yearly && p.yearlyUsd ? (
+                  <>
+                    Billed <span className="num">${p.yearlyUsd}</span> a year · <span style={{ color: "var(--pos-mid)" }}>{monthsFree(p)} months free</span>
+                  </>
+                ) : p.priceUsd && p.yearlyUsd ? (
+                  <>
+                    Or <span className="num">${p.yearlyUsd}</span> a year, {monthsFree(p)} months free
+                  </>
+                ) : null}
               </p>
               <p className="mt-2 text-sm text-fg2">{p.blurb}</p>
               <ul className="mb-6 mt-5 space-y-2.5 text-sm">
@@ -99,9 +156,19 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
               <div className="mt-auto">
                 {!account ? (
                   <Link href="/signup" className={`btn w-full !py-2.5 ${featured ? "btn-primary" : ""}`} style={featured ? undefined : { color: "var(--text)" }}>
-                    {p.priceUsd ? "Start free, upgrade later" : "Start free"}
+                    {p.id === TRIAL.plan ? `Try free for ${TRIAL.days} days` : p.priceUsd ? "Start free, upgrade later" : "Start free"}
                   </Link>
-                ) : isCurrent ? (
+                ) : trialHere && !billing ? (
+                  <p className="btn w-full !cursor-default !py-2.5" aria-current="true">
+                    Free trial · {daysLeft} {daysLeft === 1 ? "day" : "days"} left
+                  </p>
+                ) : freeOnTrial ? (
+                  <p className="py-2.5 text-center text-sm text-fg3">Where you go when the trial ends</p>
+                ) : p.id === TRIAL.plan && account.trialAvailable ? (
+                  <button className={`btn w-full !py-2.5 ${featured ? "btn-primary" : ""}`} onClick={startTrial} disabled={busy !== null}>
+                    {busy === p.id ? "One moment…" : `Try free for ${TRIAL.days} days`}
+                  </button>
+                ) : isCurrent && !(billing && subscribed && p.priceUsd && account.billingInterval && account.billingInterval !== interval) ? (
                   <p className="btn w-full !cursor-default !py-2.5" aria-current="true">
                     Your plan
                   </p>
@@ -113,7 +180,13 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
                   </button>
                 ) : billing && p.priceUsd ? (
                   <button className={`btn w-full !py-2.5 ${featured ? "btn-primary" : ""}`} onClick={() => pay(p.id)} disabled={busy !== null}>
-                    {busy === p.id ? "One moment…" : subscribed ? `Switch to ${p.name}` : `Subscribe to ${p.name}`}
+                    {busy === p.id
+                      ? "One moment…"
+                      : isCurrent
+                        ? `Switch to ${yearly ? "yearly" : "monthly"} billing`
+                        : subscribed
+                          ? `Switch to ${p.name}`
+                          : `Subscribe to ${p.name}${yearly ? " yearly" : ""}`}
                   </button>
                 ) : asked ? (
                   <div className="text-center">
@@ -137,9 +210,11 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
           {error}
         </p>
       )}
+      {trialHereNote(account, billing, daysLeft)}
       {billing ? (
         <p className="mt-5 text-center text-xs text-fg3">
-          Paid plans are billed monthly through Stripe and renew until you cancel. Switching between Plus and Pro is prorated.
+          Paid plans are billed monthly or yearly through Stripe and renew until you cancel. Switching plans or billing period is prorated. Not happy? Ask for a full refund
+          within {REFUND_DAYS} days of your first payment.
           {subscribed && (
             <>
               {" "}
@@ -155,5 +230,16 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
         </p>
       )}
     </div>
+  );
+}
+
+/** With online payment, a trial account sees how long is left above the subscribe buttons' small print. */
+function trialHereNote(account: PlanAccount | null, billing: boolean, daysLeft: number) {
+  if (!account?.onTrial || !billing) return null;
+  return (
+    <p className="mt-5 text-center text-sm text-fg2">
+      Your free {PLANS[TRIAL.plan].name} trial has {daysLeft} {daysLeft === 1 ? "day" : "days"} left. Subscribe to keep it, or do nothing and move to Free. No charge either way until you
+      subscribe.
+    </p>
   );
 }

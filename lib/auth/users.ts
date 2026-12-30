@@ -1,12 +1,12 @@
 // Accounts: sign up, sign in, plans and the daily Claude allowance. Server only.
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { and, asc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { holdings, priceAlerts, stocks, teamDocs, userStocks, userUsage, users, creditPurchases } from "../db/schema";
 import { BadRequestError } from "../errors";
 import { nyToday } from "../market/hours";
-import { PLANS, canBuyAiPack, isPlanId, planOf, type Plan, type PlanId } from "../plans";
+import { PLANS, REFUND_DAYS, TRIAL, canBuyAiPack, isPlanId, planOf, type BillingInterval, type Plan, type PlanId } from "../plans";
 import { getRaw, setRaw } from "../settings";
 import { AuthRequiredError, ForbiddenError, uid, userIdOrNull } from "./current";
 
@@ -33,18 +33,52 @@ export interface Account {
   subscribed: boolean;
   /** Bought AI requests left. */
   aiCredits: number;
+  /** True while the free trial gives this account the trial plan. `plan` is then the trial plan. */
+  onTrial: boolean;
+  /** When the trial ends or ended. Null if the account never started one. */
+  trialEndsAt: string | null;
+  /** True for a Free account that has never had a trial or a subscription. */
+  trialAvailable: boolean;
+  /** How the subscription is billed. Null without one. */
+  billingInterval: BillingInterval | null;
+  /** True while the subscription is young enough for a full refund and no refund was asked for yet. */
+  refundable: boolean;
+  /** When the account asked for its money back. */
+  refundRequestedAt: string | null;
 }
 
-const toAccount = (u: UserRow): Account => ({
-  id: u.id,
-  email: u.email,
-  name: u.name,
-  plan: planOf(u.plan).id,
-  requestedPlan: isPlanId(u.requestedPlan) ? u.requestedPlan : null,
-  createdAt: u.createdAt,
-  subscribed: Boolean(u.stripeSubscriptionId),
-  aiCredits: u.aiCredits ?? 0,
-});
+const DAY_MS = 86400_000;
+
+/** True while the account is on Free and inside its free trial. */
+export function trialActive(u: Pick<UserRow, "plan" | "trialEndsAt">, now = Date.now()): boolean {
+  return u.plan === "free" && Boolean(u.trialEndsAt) && Date.parse(u.trialEndsAt!) > now;
+}
+
+/** True while a subscription started less than REFUND_DAYS ago. */
+export function inRefundWindow(subscribedAt: string | null, now = Date.now()): boolean {
+  return Boolean(subscribedAt) && now - Date.parse(subscribedAt!) < REFUND_DAYS * DAY_MS;
+}
+
+const toAccount = (u: UserRow): Account => {
+  const onTrial = trialActive(u);
+  const subscribed = Boolean(u.stripeSubscriptionId);
+  return {
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    plan: onTrial ? TRIAL.plan : planOf(u.plan).id,
+    requestedPlan: isPlanId(u.requestedPlan) ? u.requestedPlan : null,
+    createdAt: u.createdAt,
+    subscribed,
+    aiCredits: u.aiCredits ?? 0,
+    onTrial,
+    trialEndsAt: u.trialEndsAt ?? null,
+    trialAvailable: u.plan === "free" && !u.trialEndsAt && !u.stripeCustomerId,
+    billingInterval: u.billingInterval === "month" || u.billingInterval === "year" ? u.billingInterval : null,
+    refundable: subscribed && !u.refundRequestedAt && inRefundWindow(u.subscribedAt),
+    refundRequestedAt: u.refundRequestedAt ?? null,
+  };
+};
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 export const PASSWORD_MIN = 8;
@@ -242,6 +276,32 @@ export async function requireDeepResearch(): Promise<void> {
 
 // ---------- plan changes ----------
 
+/**
+ * Starts the free trial: the trial plan for TRIAL.days, no card. Only a Free account that has never
+ * had a trial or paid starts one; anything else is left as it is. Returns the account either way.
+ */
+export async function startTrial(userId: number, now = Date.now()): Promise<Account | null> {
+  const db = await getDb();
+  await db
+    .update(users)
+    .set({ trialEndsAt: new Date(now + TRIAL.days * DAY_MS).toISOString() })
+    .where(and(eq(users.id, userId), eq(users.plan, "free"), isNull(users.trialEndsAt), isNull(users.stripeCustomerId)));
+  return accountById(userId);
+}
+
+/** Records that the signed-in account wants its money back. The owner refunds it in the Stripe Dashboard. */
+export async function requestRefund(): Promise<Account> {
+  const id = await uid();
+  if (!id) throw new AuthRequiredError();
+  const db = await getDb();
+  const [u] = await db.select().from(users).where(eq(users.id, id));
+  if (!u) throw new AuthRequiredError();
+  if (u.refundRequestedAt) return toAccount(u);
+  if (!u.stripeSubscriptionId || !inRefundWindow(u.subscribedAt)) throw new BadRequestError(`Refunds are for the first ${REFUND_DAYS} days of a paid plan.`);
+  const [row] = await db.update(users).set({ refundRequestedAt: new Date().toISOString() }).where(eq(users.id, id)).returning();
+  return toAccount(row);
+}
+
 export async function requestPlan(plan: unknown): Promise<Account> {
   const id = await uid();
   if (!id) throw new AuthRequiredError();
@@ -253,7 +313,9 @@ export async function requestPlan(plan: unknown): Promise<Account> {
   const down = (PLANS[plan].priceUsd ?? 0) <= (planOf(u.plan).priceUsd ?? Infinity);
   // A paid subscription is changed or cancelled through Stripe, so the charge and the plan stay in step.
   if (u.stripeSubscriptionId && plan !== u.plan) throw new BadRequestError("Your plan is paid by subscription. Open Manage billing to change or cancel it.");
-  const set = down && u.plan !== "owner" ? { plan, requestedPlan: null } : { requestedPlan: plan === u.plan ? null : plan };
+  const set: Partial<UserRow> = down && u.plan !== "owner" ? { plan, requestedPlan: null } : { requestedPlan: plan === u.plan ? null : plan };
+  // Choosing Free during the trial ends the trial.
+  if (plan === "free" && trialActive(u)) set.trialEndsAt = new Date().toISOString();
   const [row] = await db.update(users).set(set).where(eq(users.id, id)).returning();
   return toAccount(row);
 }
@@ -343,6 +405,13 @@ export async function setAccountPlan(userId: unknown, plan: unknown): Promise<vo
   if (!Number.isInteger(id) || id <= 0) throw new BadRequestError("Send the account id.");
   if (!isPlanId(plan)) throw new BadRequestError("Unknown plan.");
   if (id === (await uid()) && plan !== "owner") throw new BadRequestError("You cannot remove your own owner access.");
-  const [row] = await (await getDb()).update(users).set({ plan, requestedPlan: null }).where(eq(users.id, id)).returning({ id: users.id });
+  const now = new Date().toISOString();
+  // Setting Free by hand also ends a running trial, so the account really is on Free.
+  const endTrial = plan === "free" ? { trialEndsAt: sql`case when ${users.trialEndsAt} > ${now} then ${now} else ${users.trialEndsAt} end` } : {};
+  const [row] = await (await getDb())
+    .update(users)
+    .set({ plan, requestedPlan: null, ...endTrial })
+    .where(eq(users.id, id))
+    .returning({ id: users.id });
   if (!row) throw new BadRequestError("No such account.");
 }

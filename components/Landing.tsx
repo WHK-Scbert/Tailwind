@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { isCrypto } from "@/lib/asset";
 import type { LandingData, LandingMover, LandingNews } from "@/lib/landing";
-import { PUBLIC_PLANS } from "@/lib/plans";
+import { PUBLIC_PLANS, REFUND_DAYS, TRIAL, PLANS, monthsFree } from "@/lib/plans";
 import { BlackHole } from "./BlackHole";
 import { LandingChart } from "./LandingChart";
 
@@ -253,6 +253,7 @@ const yes = (v: boolean) => (v ? "Included" : "Not included");
 export function Landing({ data, now }: { data: LandingData; now: number }) {
   const rows: { label: string; cells: string[] }[] = [
     { label: "Price", cells: PUBLIC_PLANS.map((p) => (p.priceUsd ? `$${p.priceUsd} a month` : "Free")) },
+    { label: "Or yearly", cells: PUBLIC_PLANS.map((p) => (p.yearlyUsd ? `$${p.yearlyUsd} a year, ${monthsFree(p)} months free` : "Free")) },
     { label: "Stocks you can follow", cells: PUBLIC_PLANS.map((p) => String(p.stocks)) },
     { label: "AI requests a day", cells: PUBLIC_PLANS.map((p) => String(p.aiPerDay)) },
     { label: "Scores, financials, charts for any stock", cells: PUBLIC_PLANS.map(() => "Included") },
@@ -469,9 +470,11 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
         </div>
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
           <Link href="/signup" className="btn btn-primary !px-5 !py-2.5">
-            Create a free account
+            Try {PLANS[TRIAL.plan].name} free for {TRIAL.days} days
           </Link>
-          <p className="text-sm text-fg2">No card needed for Free. Change or cancel a paid plan at any time.</p>
+          <p className="text-sm text-fg2">
+            No card needed. After {TRIAL.days} days you move to Free unless you subscribe. Paid plans come with a {REFUND_DAYS}-day money-back guarantee.
+          </p>
         </div>
       </section>
 

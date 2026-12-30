@@ -242,6 +242,13 @@ export const users = pgTable("users", {
   stripeSubscriptionId: text("stripe_subscription_id"),
   // added: bought AI requests left, used after the day's allowance.
   aiCredits: integer("ai_credits").notNull().default(0),
+  // added: the free trial. When it ends (ISO time); null if the account never started one.
+  trialEndsAt: text("trial_ends_at"),
+  // added: how the Stripe subscription is billed ("month" or "year") and when it started, for the refund window.
+  billingInterval: text("billing_interval"),
+  subscribedAt: text("subscribed_at"),
+  // added: when the account asked for its money back. The owner refunds in the Stripe Dashboard.
+  refundRequestedAt: text("refund_requested_at"),
 });
 
 // added: one row per paid AI request pack, keyed by the Stripe Checkout Session, so a pack is granted once.
