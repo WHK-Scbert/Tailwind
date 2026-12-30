@@ -2,6 +2,8 @@
 // Light and dark theme. The choice is the data-theme attribute on <html>, kept in localStorage.
 // app/globals.css holds the colours for each.
 import { useSyncExternalStore } from "react";
+import { fmt } from "@/lib/i18n/config";
+import { useI18n } from "./I18nProvider";
 
 export type Theme = "dark" | "light";
 const KEY = "tailwind-theme";
@@ -25,7 +27,8 @@ export function useTheme(): Theme {
 export function ThemeToggle() {
   const theme = useTheme();
   const next: Theme = theme === "dark" ? "light" : "dark";
-  const label = `Switch to ${next} mode`;
+  const { d } = useI18n();
+  const label = fmt(d.shell.switchTheme, { mode: next === "dark" ? d.shell.themeDark : d.shell.themeLight });
   return (
     <button
       type="button"

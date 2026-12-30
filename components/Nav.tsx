@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { isMarketOpen } from "@/lib/market/hours";
+import { useI18n } from "./I18nProvider";
 
 const LINKS = [
   { href: "/", label: "Portfolio", match: (p: string) => p === "/" || p.startsWith("/stock") },
@@ -16,6 +17,7 @@ const LINKS = [
 /** Settings (site configuration and costs) is shown to the owner only. */
 export function NavLinks({ owner = false }: { owner?: boolean }) {
   const path = usePathname() ?? "/";
+  const { d } = useI18n();
   return (
     <div className="flex min-w-0 items-center gap-1 overflow-x-auto text-sm [scrollbar-width:none]">
       {LINKS.filter((l) => owner || !("ownerOnly" in l)).map((l) => {
@@ -28,7 +30,7 @@ export function NavLinks({ owner = false }: { owner?: boolean }) {
             className={`whitespace-nowrap rounded-full px-2.5 py-1.5 font-medium sm:px-3 transition-colors ${on ? "bg-fg/10 text-fg" : "text-fg2 hover:text-fg"}`}
             style={{ color: on ? "var(--text)" : "var(--text-2)" }}
           >
-            {l.label}
+            {d.nav.links[l.href] ?? l.label}
           </Link>
         );
       })}
@@ -39,6 +41,7 @@ export function NavLinks({ owner = false }: { owner?: boolean }) {
 /** US market open or closed, by the clock only (holidays are not modelled). Rendered after mount so server and browser agree. */
 export function MarketStatus() {
   const [open, setOpen] = useState<boolean | null>(null);
+  const { d } = useI18n();
   useEffect(() => {
     const tick = () => setOpen(isMarketOpen());
     tick();
@@ -47,9 +50,9 @@ export function MarketStatus() {
   }, []);
   if (open === null) return null;
   return (
-    <span className="pill max-md:!hidden" style={{ "--tone": open ? "var(--pos-mid)" : undefined } as React.CSSProperties} title="US regular trading hours, 9:30 to 16:00 New York time. Holidays are not accounted for.">
+    <span className="pill max-md:!hidden" style={{ "--tone": open ? "var(--pos-mid)" : undefined } as React.CSSProperties} title={d.nav.marketHoursTitle}>
       <span aria-hidden className={`live-dot ${open ? "on" : ""}`} />
-      {open ? "US market open" : "US market closed"}
+      {open ? d.nav.marketOpen : d.nav.marketClosed}
     </span>
   );
 }

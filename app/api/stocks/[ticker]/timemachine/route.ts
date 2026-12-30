@@ -10,6 +10,7 @@ import { assertBudget } from "@/lib/ai/budget";
 import { requireChartTools } from "@/lib/auth/users";
 import { TIME_MACHINE_INSTRUCTIONS, TIME_MACHINE_JOB } from "@/lib/ai/chartAnalysis";
 import { streamChatReply } from "@/lib/ai/chat";
+import { getLocale } from "@/lib/i18n/server";
 import { getClient } from "@/lib/ai/client";
 import { chartContextSchema } from "@/lib/chart/context";
 import { summarizeChart } from "@/lib/chart/summary";
@@ -83,6 +84,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ticker:
       job: TIME_MACHINE_JOB,
       dataTag: "time_machine",
       prelude: [{ t: "result", v: payload }],
+      locale: await getLocale(),
     });
   } catch (e) {
     return handleError(e);

@@ -2,15 +2,18 @@
 import { HoldingsView } from "@/components/HoldingsView";
 import { PageHeader } from "@/components/PageHeader";
 import { aiConfigured } from "@/lib/ai/client";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Holdings" };
 
-export default function HoldingsPage() {
+export default async function HoldingsPage() {
+  const { d } = await getI18n();
+  const t = d.pages.holdings;
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Your positions" title="Holdings">
-        Enter the shares you own to see value, gain, sector mix and estimated dividend income. Claude can then review the portfolio as a whole.
+      <PageHeader eyebrow={t.eyebrow} title={t.title}>
+        {t.intro}
       </PageHeader>
       <HoldingsView claudeConfigured={aiConfigured()} />
     </div>

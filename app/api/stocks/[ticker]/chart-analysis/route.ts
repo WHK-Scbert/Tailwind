@@ -8,6 +8,7 @@ import { assertBudget } from "@/lib/ai/budget";
 import { requireChartTools } from "@/lib/auth/users";
 import { buildChartSnapshot, CHART_ANALYSIS_JOB, CHART_INSTRUCTIONS } from "@/lib/ai/chartAnalysis";
 import { streamChatReply } from "@/lib/ai/chat";
+import { getLocale } from "@/lib/i18n/server";
 import { getClient } from "@/lib/ai/client";
 import { chartContextSchema } from "@/lib/chart/context";
 import { parseChatBody } from "@/lib/chatInput";
@@ -28,7 +29,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ ticker:
     await assertBudget(confirm);
     const snapshot = await buildChartSnapshot(stock.ticker, ctx.data);
     if (snapshot === null) throw new BadRequestError(`${ticker} has no price history stored yet, so there is no chart to analyze.`);
-    return streamChatReply({ client, snapshot, messages, signal: req.signal, instructions: CHART_INSTRUCTIONS, job: CHART_ANALYSIS_JOB, dataTag: "chart_data" });
+    return streamChatReply({ client, snapshot, messages, signal: req.signal, instructions: CHART_INSTRUCTIONS, job: CHART_ANALYSIS_JOB, dataTag: "chart_data", locale: await getLocale() });
   } catch (e) {
     return handleError(e);
   }

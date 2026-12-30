@@ -4,23 +4,26 @@
 import Link from "next/link";
 import { isCrypto } from "@/lib/asset";
 import type { LandingData, LandingMover, LandingNews } from "@/lib/landing";
+import { LOCALE_INFO, fmt } from "@/lib/i18n/config";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
+import { getI18n } from "@/lib/i18n/server";
 import { PUBLIC_PLANS } from "@/lib/plans";
 import { BlackHole } from "./BlackHole";
 import { LandingChart } from "./LandingChart";
 
-function ago(iso: string, now: number): string {
+function ago(iso: string, now: number, d: Dictionary, intl: string): string {
   const min = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
   if (!Number.isFinite(min)) return "";
-  if (min < 60) return `${Math.max(1, min)} min ago`;
-  if (min < 48 * 60) return `${Math.round(min / 60)} h ago`;
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  if (min < 60) return fmt(d.landing.minAgo, { n: Math.max(1, min) });
+  if (min < 48 * 60) return fmt(d.landing.hoursAgo, { n: Math.round(min / 60) });
+  return new Date(iso).toLocaleDateString(intl, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-function News({ items, now }: { items: LandingNews[]; now: number }) {
+function News({ items, now, d, intl }: { items: LandingNews[]; now: number; d: Dictionary; intl: string }) {
   return (
     <section id="news" aria-labelledby="news-h" className="lp-section">
       <h2 id="news-h" className="lp-h2">
-        Stock news
+        {d.landing.stockNews}
       </h2>
       <div className="news-grid">
         {items.map((n) => {
@@ -33,7 +36,7 @@ function News({ items, now }: { items: LandingNews[]; now: number }) {
                 </span>
               )}
               {n.source && <span>{n.source}</span>}
-              <span>{ago(n.publishedAt, now)}</span>
+              <span>{ago(n.publishedAt, now, d, intl)}</span>
             </p>
             <h3 className="news-head mt-1.5 text-[15px] font-semibold leading-snug">{n.headline}</h3>
             {n.summary && <p className="mt-1.5 line-clamp-2 text-sm text-fg2">{n.summary}</p>}
@@ -51,7 +54,7 @@ function News({ items, now }: { items: LandingNews[]; now: number }) {
         })}
       </div>
       <Link href="/signup" className="lp-more">
-        Keep reading
+        {d.landing.keepReading}
       </Link>
     </section>
   );
@@ -85,7 +88,7 @@ function Spark({ closes }: { closes: number[] }) {
   );
 }
 
-function Trending({ id, title, items }: { id: string; title: string; items: LandingMover[] }) {
+function Trending({ id, title, items, d }: { id: string; title: string; items: LandingMover[]; d: Dictionary }) {
   return (
     <section id={id} aria-labelledby={`${id}-h`} className="lp-section">
       <h2 id={`${id}-h`} className="lp-h2">
@@ -93,7 +96,7 @@ function Trending({ id, title, items }: { id: string; title: string; items: Land
       </h2>
       <div className="lp-rail">
         {items.map((m) => (
-          <Link key={m.ticker} href="/signup" className="lp-card" style={{ color: "var(--text)" }} title={`Sign up to open the ${m.ticker} chart`}>
+          <Link key={m.ticker} href="/signup" className="lp-card" style={{ color: "var(--text)" }} title={fmt(d.landing.openChartTitle, { ticker: m.ticker })}>
             <span className="flex items-center gap-2.5">
               <Badge ticker={m.ticker} />
               <span className="min-w-0">
@@ -113,12 +116,12 @@ function Trending({ id, title, items }: { id: string; title: string; items: Land
   );
 }
 
-function MoverList({ title, items, up }: { title: string; items: LandingMover[]; up: boolean }) {
+function MoverList({ title, items, up, d }: { title: string; items: LandingMover[]; up: boolean; d: Dictionary }) {
   return (
     <div>
       <h3 className="lp-h3">{title}</h3>
       {items.length === 0 ? (
-        <p className="py-6 text-sm text-fg2">{up ? "Nothing closed higher on the last trading day." : "Nothing closed lower on the last trading day."}</p>
+        <p className="py-6 text-sm text-fg2">{up ? d.landing.noGainers : d.landing.noLosers}</p>
       ) : (
         <ul>
           {items.map((m) => (
@@ -142,36 +145,24 @@ function MoverList({ title, items, up }: { title: string; items: LandingMover[];
   );
 }
 
-const SECTIONS: [string, string][] = [
-  ["#summary", "Summary"],
-  ["#trending", "Stocks"],
-  ["#crypto", "Crypto"],
-  ["#movers", "Movers"],
-  ["#news", "News"],
-  ["#research", "Research"],
-  ["#plans", "Plans"],
-];
+const SECTIONS = ["summary", "trending", "crypto", "movers", "news", "research", "plans"] as const;
 
 /** One stock's reading, the way the product shows it: each force scored from −5 (headwind) to +5 (tailwind). */
-const FACTORS: { name: string; score: number; why: string }[] = [
-  { name: "AI data-centre demand", score: 5, why: "Orders booked four quarters out" },
-  { name: "Gross margin", score: 3, why: "Mix moving to higher-priced parts" },
-  { name: "Earnings revisions", score: 2, why: "Estimates raised after the last report" },
-  { name: "Interest rates", score: -1, why: "Long yields edging up" },
-  { name: "Customer concentration", score: -2, why: "Three buyers are half of revenue" },
-  { name: "Export controls", score: -4, why: "New licence rules under review" },
-];
+/** Scores of the sample factors; their names and reasons are in the dictionary (landing.gauge.factors), in the same order. */
+const FACTOR_SCORES = [5, 3, 2, -1, -2, -4];
 
 const SCALE = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5];
 
-function Gauge() {
+function Gauge({ d }: { d: Dictionary }) {
+  const g = d.landing.gauge;
+  const factors = FACTOR_SCORES.map((score, i) => ({ score, name: g.factors[i]?.name ?? "", why: g.factors[i]?.why ?? "" }));
   return (
-    <figure className="gauge" aria-label="Sample reading for an invented company">
+    <figure className="gauge" aria-label={g.aria}>
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 pb-5">
         <p className="text-sm">
-          <span className="num font-semibold">ALFA</span> <span className="text-fg2">Sample Semiconductor Co.</span>
+          <span className="num font-semibold">ALFA</span> <span className="text-fg2">{g.company}</span>
         </p>
-        <p className="text-xs text-fg3">Invented company and scores, to show the layout</p>
+        <p className="text-xs text-fg3">{g.note}</p>
       </figcaption>
 
       <div className="gauge-grid" role="presentation">
@@ -186,7 +177,7 @@ function Gauge() {
       </div>
 
       <ul>
-        {FACTORS.map((f, i) => {
+        {factors.map((f, i) => {
           const pos = f.score > 0;
           return (
             <li key={f.name} className="gauge-grid gauge-row">
@@ -215,12 +206,12 @@ function Gauge() {
       </ul>
 
       <div className="gauge-grid mt-4 items-center border-t pt-4" style={{ borderColor: "var(--border)" }}>
-        <p className="text-sm text-fg2">Net outlook</p>
+        <p className="text-sm text-fg2">{g.netOutlook}</p>
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="display text-4xl" style={{ color: "var(--pos-mid)" }}>
             +2
           </span>
-          <span className="text-sm text-fg2">Mild tailwind. Demand outweighs the export risk, for now.</span>
+          <span className="text-sm text-fg2">{g.verdict}</span>
         </p>
       </div>
     </figure>
@@ -248,18 +239,20 @@ function Tool({ title, body, children }: { title: string; body: string; children
   );
 }
 
-const yes = (v: boolean) => (v ? "Included" : "Not included");
-
-export function Landing({ data, now }: { data: LandingData; now: number }) {
-  const rows: { label: string; cells: string[] }[] = [
-    { label: "Price", cells: PUBLIC_PLANS.map((p) => (p.priceUsd ? `$${p.priceUsd} a month` : "Free")) },
-    { label: "Stocks you can follow", cells: PUBLIC_PLANS.map((p) => String(p.stocks)) },
-    { label: "AI requests a day", cells: PUBLIC_PLANS.map((p) => String(p.aiPerDay)) },
-    { label: "Scores, financials, charts for any stock", cells: PUBLIC_PLANS.map(() => "Included") },
-    { label: "Indicators on a chart", cells: PUBLIC_PLANS.map((p) => (p.chartTools ? "All of them" : `${p.chartIndicators} at a time`)) },
-    { label: "AI chart analysis, backtests, custom indicators", cells: PUBLIC_PLANS.map((p) => yes(p.chartTools)) },
-    { label: "Deep research reports", cells: PUBLIC_PLANS.map((p) => yes(p.deepResearch)) },
-    { label: "Agent research team", cells: PUBLIC_PLANS.map((p) => yes(p.agentTeam)) },
+export async function Landing({ data, now }: { data: LandingData; now: number }) {
+  const { locale, d } = await getI18n();
+  const L = d.landing;
+  const intl = LOCALE_INFO[locale].intl;
+  const yes = (v: boolean) => (v ? L.included : L.notIncluded);
+  const rows: { label: string; cells: { text: string; off?: boolean }[] }[] = [
+    { label: L.rows.price, cells: PUBLIC_PLANS.map((p) => ({ text: p.priceUsd ? fmt(L.perMonth, { n: p.priceUsd }) : L.free })) },
+    { label: L.rows.stocks, cells: PUBLIC_PLANS.map((p) => ({ text: String(p.stocks) })) },
+    { label: L.rows.aiPerDay, cells: PUBLIC_PLANS.map((p) => ({ text: String(p.aiPerDay) })) },
+    { label: L.rows.basics, cells: PUBLIC_PLANS.map(() => ({ text: L.included })) },
+    { label: L.rows.indicators, cells: PUBLIC_PLANS.map((p) => ({ text: p.chartTools ? L.allOfThem : fmt(L.atATime, { n: p.chartIndicators }) })) },
+    { label: L.rows.chartTools, cells: PUBLIC_PLANS.map((p) => ({ text: yes(p.chartTools), off: !p.chartTools })) },
+    { label: L.rows.deepResearch, cells: PUBLIC_PLANS.map((p) => ({ text: yes(p.deepResearch), off: !p.deepResearch })) },
+    { label: L.rows.agentTeam, cells: PUBLIC_PLANS.map((p) => ({ text: yes(p.agentTeam), off: !p.agentTeam })) },
   ];
 
   const coins = data.movers.filter((m) => isCrypto(m.ticker));
@@ -274,92 +267,88 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
         <BlackHole />
         <div className="lp-hero-in">
           <h1 id="hero-h" className="display">
-            See the whole market before you move
+            {L.heroTitle}
           </h1>
-          <p>Charts for any stock or cryptocurrency, with research that explains what is pushing the price.</p>
+          <p>{L.heroBody}</p>
           <Link href="/signup" className="lp-cta">
-            Get started for free
+            {L.heroCta}
           </Link>
-          <span className="lp-hero-note">Free plan, no card needed</span>
+          <span className="lp-hero-note">{L.heroNote}</span>
         </div>
       </section>
 
       <div className="lp-sheet">
-        <nav className="lp-tabs" aria-label="On this page">
-          {SECTIONS.filter(([href]) => href !== "#crypto" || (!sample && coins.length > 0)).map(([href, label]) => (
-            <a key={href} href={href}>
-              {label}
+        <nav className="lp-tabs" aria-label={L.onThisPage}>
+          {SECTIONS.filter((id) => id !== "crypto" || (!sample && coins.length > 0)).map((id) => (
+            <a key={id} href={`#${id}`}>
+              {L.sections[id]}
             </a>
           ))}
         </nav>
 
         <section id="summary" aria-labelledby="sum-h" className="lp-section !pt-2">
           <h2 id="sum-h" className="lp-h2">
-            Market summary
+            {L.marketSummary}
           </h2>
           <LandingChart symbols={data.symbols} />
         </section>
 
-        {!sample && shares.length > 0 && <Trending id="trending" title="Stocks on Tailwind" items={shares.slice(0, 12)} />}
-        {!sample && coins.length > 0 && <Trending id="crypto" title="Crypto" items={coins.slice(0, 12)} />}
+        {!sample && shares.length > 0 && <Trending id="trending" title={L.stocksOnTailwind} items={shares.slice(0, 12)} d={d} />}
+        {!sample && coins.length > 0 && <Trending id="crypto" title={L.crypto} items={coins.slice(0, 12)} d={d} />}
 
         {!sample && data.movers.length > 1 && (
-          <section id="movers" aria-label="Gainers and losers" className="lp-section grid gap-x-12 gap-y-10 md:grid-cols-2">
-            <MoverList title="Gainers" items={gainers} up />
-            <MoverList title="Losers" items={losers} up={false} />
+          <section id="movers" aria-label={L.gainersAndLosers} className="lp-section grid gap-x-12 gap-y-10 md:grid-cols-2">
+            <MoverList title={L.gainers} items={gainers} up d={d} />
+            <MoverList title={L.losers} items={losers} up={false} d={d} />
           </section>
         )}
 
-        {data.news.length > 0 && <News items={data.news} now={now} />}
+        {data.news.length > 0 && <News items={data.news} now={now} d={d} intl={intl} />}
       </div>
 
       <section id="research" aria-labelledby="why-h" className="lp-anchor pb-10 pt-24">
         <h2 id="why-h" className="display max-w-4xl text-3xl leading-[1.05] sm:text-5xl">
-          Every stock has something <span className="hl">pushing it</span> and something in its way.
+          {L.whyTitleA}
+          <span className="hl">{L.whyTitleHighlight}</span>
+          {L.whyTitleB}
         </h2>
-        <p className="mt-5 max-w-xl text-lg text-fg2">
-          Tailwind names those forces for each stock you follow, scores every one from −5 to +5, and shows the reasoning. You see why the outlook is what it is, and what would
-          change it.
-        </p>
+        <p className="mt-5 max-w-xl text-lg text-fg2">{L.whyBody}</p>
       </section>
 
-      <Gauge />
+      <Gauge d={d} />
 
       <section aria-labelledby="tools-h" className="pt-24">
         <h2 id="tools-h" className="eyebrow">
-          After the score, the work
+          {L.toolsEyebrow}
         </h2>
         <div className="mt-2">
-          <Tool
-            title="Test a rule before you trust it"
-            body="Write a trading rule the way you would say it. Tailwind asks about the cases you left out, turns it into a formula, and runs it on price history. Change a number in the formula and run it again."
-          >
-            <Specimen label="Sample rule and result. Not a real backtest.">
+          <Tool title={L.backtest.title} body={L.backtest.body}>
+            <Specimen label={L.backtest.label}>
               <dl className="num space-y-2 text-[13px] sm:text-sm">
                 <div className="flex gap-4">
                   <dt className="w-10 shrink-0" style={{ color: "var(--pos-mid)" }}>
-                    BUY
+                    {L.backtest.buy}
                   </dt>
                   <dd>
-                    MACD cross up <b>+</b> RSI &lt; <mark>60</mark> <b>+</b> volume &gt; average by <mark>10%</mark>
+                    {L.backtest.macdCross} <b>+</b> RSI &lt; <mark>60</mark> <b>+</b> {L.backtest.volumeAbove} <mark>10%</mark>
                   </dd>
                 </div>
                 <div className="flex gap-4">
                   <dt className="w-10 shrink-0" style={{ color: "var(--neg-mid)" }}>
-                    SELL
+                    {L.backtest.sell}
                   </dt>
                   <dd>
-                    trailing stop <mark>20%</mark>
+                    {L.backtest.trailingStop} <mark>20%</mark>
                   </dd>
                 </div>
               </dl>
               <table className="num mt-5 w-full text-left text-[13px]">
                 <thead className="text-fg3">
                   <tr>
-                    <th className="pb-1 font-normal">Trades</th>
-                    <th className="pb-1 font-normal">Won</th>
-                    <th className="pb-1 font-normal">Rule</th>
-                    <th className="pb-1 font-normal">Buy and hold</th>
+                    <th className="pb-1 font-normal">{L.backtest.trades}</th>
+                    <th className="pb-1 font-normal">{L.backtest.won}</th>
+                    <th className="pb-1 font-normal">{L.backtest.rule}</th>
+                    <th className="pb-1 font-normal">{L.backtest.buyAndHold}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -374,43 +363,36 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
             </Specimen>
           </Tool>
 
-          <Tool
-            title="Deep research, with sources"
-            body="For any stock you follow, Claude splits the company into research angles, sends a researcher to the web for each, and writes one report. Every claim carries a numbered source you can open."
-          >
-            <Specimen label="Sample excerpt. The company and figures are invented.">
-              <p className="eyebrow">Competitive position</p>
+          <Tool title={L.research.title} body={L.research.body}>
+            <Specimen label={L.research.label}>
+              <p className="eyebrow">{L.research.angle}</p>
               <p className="mt-2 text-sm leading-relaxed">
-                ALFA supplies an estimated 40% of the accelerator boards its three largest customers buy <sup className="num text-fg3">[3]</sup>. Two of them have said they are
-                designing parts of their own <sup className="num text-fg3">[5]</sup>
-                <sup className="num text-fg3">[8]</sup>, which the company lists as a risk in its annual filing <sup className="num text-fg3">[1]</sup>.
+                {L.research.p1} <sup className="num text-fg3">[3]</sup>
+                {L.research.p2} <sup className="num text-fg3">[5]</sup>
+                <sup className="num text-fg3">[8]</sup>
+                {L.research.p3} <sup className="num text-fg3">[1]</sup>
+                {L.research.p4}
               </p>
-              <ol className="num mt-4 space-y-1 text-xs text-fg2">
-                <li>[1] Annual report, risk factors · investor relations</li>
-                <li>[3] Industry shipment tracker, third quarter</li>
-                <li>[5] Customer earnings call transcript</li>
+              <ol className="mt-4 space-y-1 text-xs text-fg2">
+                {L.research.sources.map((src) => (
+                  <li key={src}>{src}</li>
+                ))}
               </ol>
             </Specimen>
           </Tool>
 
-          <Tool
-            title="A brief before the bell"
-            body="One short read each morning on what moved overnight and which of your stocks it touches, with the headlines it is based on."
-          >
-            <Specimen label="Sample brief.">
-              <p className="text-sm leading-relaxed">
-                Long yields rose after a firm jobs report, which weighs on the two high-multiple names on your list. Chip stocks are steadier: a large buyer raised its spending
-                plan for next year.
-              </p>
-              <ul className="num mt-4 flex flex-wrap gap-x-5 gap-y-1 text-xs">
+          <Tool title={L.brief.title} body={L.brief.body}>
+            <Specimen label={L.brief.label}>
+              <p className="text-sm leading-relaxed">{L.brief.text}</p>
+              <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-xs">
                 <li>
-                  Interest rates <span style={{ color: "var(--neg-mid)" }}>−2</span>
+                  {L.brief.rates} <span className="num" style={{ color: "var(--neg-mid)" }}>−2</span>
                 </li>
                 <li>
-                  AI demand <span style={{ color: "var(--pos-mid)" }}>+4</span>
+                  {L.brief.aiDemand} <span className="num" style={{ color: "var(--pos-mid)" }}>+4</span>
                 </li>
                 <li>
-                  Consumer spending <span className="text-fg2">0</span>
+                  {L.brief.consumer} <span className="num text-fg2">0</span>
                 </li>
               </ul>
             </Specimen>
@@ -418,35 +400,29 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
         </div>
 
         <dl className="grid gap-x-14 gap-y-8 border-t pt-12 sm:grid-cols-3" style={{ borderColor: "var(--border)" }}>
-          <div>
-            <dt className="font-semibold">Charts</dt>
-            <dd className="mt-1.5 text-sm text-fg2">Any stock, with 70 drawing tools and 30 indicators. Describe an indicator in words, Python or R and it is written for you.</dd>
-          </div>
-          <div>
-            <dt className="font-semibold">Financials and valuation</dt>
-            <dd className="mt-1.5 text-sm text-fg2">Ten years of figures from company filings, a cash-flow model you can adjust, and earnings call summaries.</dd>
-          </div>
-          <div>
-            <dt className="font-semibold">Agent team</dt>
-            <dd className="mt-1.5 text-sm text-fg2">Give a goal to several AI agents. A lead agent assigns the work, reads each report and sends back what is thin.</dd>
-          </div>
+          {L.features.map((f) => (
+            <div key={f.title}>
+              <dt className="font-semibold">{f.title}</dt>
+              <dd className="mt-1.5 text-sm text-fg2">{f.body}</dd>
+            </div>
+          ))}
         </dl>
       </section>
 
       <section id="plans" aria-labelledby="plans-h" className="lp-anchor pt-24">
         <h2 id="plans-h" className="display text-3xl sm:text-4xl">
-          Free to start. Pay when you follow more.
+          {L.plansTitle}
         </h2>
         <div className="mt-8 overflow-x-auto">
           <table className="plans-table w-full min-w-[560px] text-left text-sm">
             <thead>
               <tr>
                 <th scope="col">
-                  <span className="sr-only">What you get</span>
+                  <span className="sr-only">{L.whatYouGet}</span>
                 </th>
                 {PUBLIC_PLANS.map((p) => (
                   <th key={p.id} scope="col" className="display text-lg">
-                    {p.name}
+                    {d.planInfo[p.id].name}
                   </th>
                 ))}
               </tr>
@@ -458,8 +434,8 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
                     {r.label}
                   </th>
                   {r.cells.map((c, i) => (
-                    <td key={i} className={c === "Not included" ? "text-fg3" : undefined}>
-                      {c}
+                    <td key={i} className={c.off ? "text-fg3" : undefined}>
+                      {c.text}
                     </td>
                   ))}
                 </tr>
@@ -469,9 +445,9 @@ export function Landing({ data, now }: { data: LandingData; now: number }) {
         </div>
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
           <Link href="/signup" className="btn btn-primary !px-5 !py-2.5">
-            Create a free account
+            {L.createAccount}
           </Link>
-          <p className="text-sm text-fg2">No card needed for Free. Change or cancel a paid plan at any time.</p>
+          <p className="text-sm text-fg2">{L.noCard}</p>
         </div>
       </section>
 

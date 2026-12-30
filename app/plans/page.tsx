@@ -8,12 +8,17 @@ import { aiUsedToday, currentAccount } from "@/lib/auth/users";
 import { getDb } from "@/lib/db";
 import { userStocks } from "@/lib/db/schema";
 import { BuyAiPack } from "@/components/BuyAiPack";
+import { fmt } from "@/lib/i18n/config";
+import type { Dictionary } from "@/lib/i18n/dictionaries";
+import { getI18n } from "@/lib/i18n/server";
 import { PLANS, canBuyAiPack } from "@/lib/plans";
 
-export const metadata: Metadata = { title: "Plans · Tailwind" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getI18n()).d.plans.metaTitle };
+}
 export const dynamic = "force-dynamic";
 
-function Meter({ label, used, limit }: { label: string; used: number; limit: number }) {
+function Meter({ label, used, limit, d }: { label: string; used: number; limit: number; d: Dictionary }) {
   const unlimited = limit >= 100000;
   const pct = unlimited ? 0 : Math.min(100, (used / limit) * 100);
   return (
@@ -21,7 +26,7 @@ function Meter({ label, used, limit }: { label: string; used: number; limit: num
       <p className="flex items-baseline justify-between text-sm">
         <span className="text-fg2">{label}</span>
         <span className="num">
-          {used} {unlimited ? "· no limit" : `of ${limit}`}
+          {used} {unlimited ? d.plans.noLimit : fmt(d.plans.ofLimit, { n: limit })}
         </span>
       </p>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ background: "rgb(var(--ink) / 0.08)" }} role="img" aria-label={`${label}: ${used}${unlimited ? "" : ` of ${limit}`}`}>
@@ -32,7 +37,8 @@ function Meter({ label, used, limit }: { label: string; used: number; limit: num
 }
 
 export default async function PlansPage() {
-  const account = await currentAccount();
+  const [account, { d }] = await Promise.all([currentAccount(), getI18n()]);
+  const t = d.plans;
   let usage: { ai: number; stocks: number } | null = null;
   if (account) {
     const [[{ n }], ai] = await Promise.all([
@@ -47,31 +53,33 @@ export default async function PlansPage() {
   return (
     <div className="space-y-8">
       <header className="mx-auto max-w-2xl pt-4 text-center">
-        <p className="eyebrow">Plans</p>
-        <h1 className="serif mt-3 text-4xl sm:text-5xl">Start free. Grow when your watchlist does.</h1>
-        <p className="mt-3 text-fg2">Every plan has the full chart workspace. Plans differ in how many stocks you follow and how much AI research you run each day.</p>
+        <p className="eyebrow">{t.eyebrow}</p>
+        <h1 className="serif mt-3 text-4xl sm:text-5xl">{t.title}</h1>
+        <p className="mt-3 text-fg2">{t.intro}</p>
       </header>
 
       {account && plan && usage && (
         <section className="card p-5" aria-labelledby="usage-h">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="usage-h" className="eyebrow">
-              Your account
+              {t.yourAccount}
             </h2>
             <p className="text-sm text-fg2">
-              {account.email} · <span className="font-medium text-fg">{plan.name} plan</span>
+              {account.email} · <span className="font-medium text-fg">{fmt(t.planSuffix, { name: d.planInfo[plan.id].name })}</span>
             </p>
           </div>
           <div className="mt-4 grid gap-6 sm:grid-cols-2">
-            <Meter label="Stocks on your watchlist" used={usage.stocks} limit={plan.stocks} />
-            <Meter label="AI requests today (resets midnight New York)" used={usage.ai} limit={plan.aiPerDay} />
+            <Meter label={t.stocksMeter} used={usage.stocks} limit={plan.stocks} d={d} />
+            <Meter label={t.aiMeter} used={usage.ai} limit={plan.aiPerDay} d={d} />
           </div>
           {canBuyAiPack(account.plan) && (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-hair pt-4">
               <p className="text-sm text-fg2">
-                Extra AI requests: <span className="num font-medium text-fg">{account.aiCredits}</span> left. They are used after the day&apos;s allowance and do not expire.
+                {t.extraA}
+                <span className="num font-medium text-fg">{account.aiCredits}</span>
+                {t.extraB}
               </p>
-              {billing ? <BuyAiPack /> : <p className="text-sm text-fg3">Online payment is not set up yet.</p>}
+              {billing ? <BuyAiPack /> : <p className="text-sm text-fg3">{t.paymentNotSetUp}</p>}
             </div>
           )}
         </section>

@@ -1,6 +1,7 @@
 "use client";
 // Shared loading / empty / error / rate-limited states (spec 10).
 import { useEffect, useState } from "react";
+import { useI18n } from "./I18nProvider";
 
 export function Skeleton({ className = "", lines = 3 }: { className?: string; lines?: number }) {
   return (
@@ -31,6 +32,7 @@ export interface ApiErr {
 }
 
 export function ErrorState({ err, onRetry, onConfirm }: { err: ApiErr; onRetry?: () => void; onConfirm?: () => void }) {
+  const { d } = useI18n();
   if (err.kind === "rate_limited" && err.retryAt) return <RateLimited retryAt={err.retryAt} onRetry={onRetry} />;
   if (err.kind === "budget") {
     return (
@@ -50,10 +52,10 @@ export function ErrorState({ err, onRetry, onConfirm }: { err: ApiErr; onRetry?:
   if (err.kind === "plan" || err.kind === "auth") {
     return (
       <div role="alert" className="rounded-xl border p-4 text-sm" style={{ borderColor: "color-mix(in srgb, var(--accent) 45%, transparent)", background: "color-mix(in srgb, var(--accent) 7%, transparent)" }}>
-        <p className="font-medium">{err.kind === "plan" ? "Plan limit reached" : "Signed out"}</p>
+        <p className="font-medium">{err.kind === "plan" ? d.errors.planLimit : d.errors.signedOut}</p>
         <p className="mt-1 text-fg2">{err.error}</p>
         <a className="btn mt-2" href={err.kind === "plan" ? "/plans" : "/login"} style={{ color: "var(--text)" }}>
-          {err.kind === "plan" ? "See plans" : "Sign in"}
+          {err.kind === "plan" ? d.common.seePlans : d.common.signIn}
         </a>
       </div>
     );

@@ -12,6 +12,8 @@ import { z } from "zod";
 import { getClient, logUsage } from "../ai/client";
 import { MODELS, type UsageNumbers } from "../ai/models";
 import { BadRequestError } from "../errors";
+import { replyLanguageInstruction } from "../i18n/ai";
+import type { Locale } from "../i18n/config";
 import { LIMITS, type AgentSpec, type ModelKey, type Review, type Source, type TeamSpec } from "./types";
 
 import type * as Beta from "@anthropic-ai/sdk/resources/beta/messages/messages";
@@ -368,7 +370,8 @@ Review each agent's work against the goal. For each agent decide whether more da
   return { review, costUsd };
 }
 
-export async function writeReport(team: TeamSpec, goal: string, reports: TeamReports, hooks: StreamHooks) {
+export async function writeReport(team: TeamSpec, goal: string, reports: TeamReports, hooks: StreamHooks, locale: Locale = "en") {
+  const language = replyLanguageInstruction(locale);
   const user = `Today's date: ${new Date().toISOString().slice(0, 10)}
 
 The goal:
@@ -390,7 +393,7 @@ Use only what the reports contain. Do not add facts of your own.`;
     team.ceoModel,
     {
       max_tokens: 32_000,
-      system: [{ type: "text", text: ceoSystem(team), cache_control: { type: "ephemeral" } }],
+      system: [{ type: "text", text: ceoSystem(team), cache_control: { type: "ephemeral" } }, ...(language ? [{ type: "text" as const, text: language }] : [])],
       output_config: { effort: "high" },
     },
     user,
