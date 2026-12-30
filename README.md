@@ -114,6 +114,7 @@ Cron times can be changed in Settings.
 | `npm run db:migrate` / `npm run db:seed` | Create tables / re-seed default factors and settings. |
 | `npm run fetch:ticker -- MSFT` | Adds one ticker and fetches quote, candles, news and earnings, then prints counts. |
 | `npm run jobs` | Runs the scheduler on its own. |
+| `npm run screener:refresh` | Fills the screener: quotes, fundamentals and technicals for every stock in it. |
 | `npm run db:demo` | Builds `data/demo.pglite` with sample data (no keys, no network). |
 | `npm run dev:demo` | Starts the app on the sample database. |
 
@@ -140,6 +141,17 @@ The **Chart** page (`/chart/[ticker]`, also in the top navigation) gives the cha
 - **Time Machine:** a second AI button. It draws a trade plan on the chart as three lines (entry, stop, target) you can drag or type, then replays the rest of the trading day 10,000 times from the stock's own 5-minute bars over the last 60 days, and runs the same plan on every real session in that window. You get the odds of target first, stop first or neither by your exit time, the price range at the exit, the average R, the history, a verdict that weighs the target's R against break-even, and a fan chart. Claude then explains the result (optional; without an API key you still get the numbers). The method follows the `trader-timemachine` skill from skills-hub.ai (day-trader-skill pack), re-implemented in TypeScript (`lib/chart/timemachine.ts`): the skill publishes no licence, so its script is not copied, and its random generator differs, so numbers will not match the Python tool exactly. The 5-minute bars are fetched from Yahoo when you press Run (`lib/data/intraday.ts`), since the app stores daily candles only.
 
 Drawings (per ticker) and the layout are saved in the browser's localStorage, so they stay on the device you drew them on. Price history is daily, so there are no intraday timeframes.
+
+## Screener
+
+The **Screener** page (`/screener`, in the top navigation) finds stocks you do not follow yet.
+
+- **Universe:** the S&P 500 (`lib/screener/sp500.ts`, with GICS sectors) plus every stock on anyone's watchlist. Cryptocurrencies are left out.
+- **40 filter fields** in six groups: overview (price, change, market cap, volume, relative volume, dividend yield, beta), valuation (P/E, forward P/E, PEG, P/S, P/B, EV/EBITDA, free cash flow yield), growth and profitability, balance sheet, analysts (rating, upside to target) and technicals (RSI, price against the 50 and 200-day averages, distance from the 52-week high and low, performance from 1 week to 1 year, volatility, ATR). Each filter is a min and max range; sectors are chips. Fields are listed once, in `FIELDS` in `lib/screener/types.ts`.
+- **Describe it in words:** Claude (job `screener`, Sonnet, through `runStructured`) turns a description such as "profitable mid-cap tech growing revenue 20%+" into filters, says which numbers it chose for loose words, and lists anything no field covers. A follow-up ("only healthcare") changes the current screen. Each counts as one AI request.
+- Eight ready-made screens, screens saved in the browser, five column sets, sorting by any column, CSV export, and a Watch button that adds a result to the watchlist.
+
+Data (`lib/screener/data.ts`, table `screener_rows`) comes in two speeds. Quotes for the whole universe come from Yahoo in one call per 100 stocks and refresh after 15 minutes while the market is open (6 hours otherwise). Fundamentals and technicals need two calls per stock (fundamentals and a year of daily candles), so they fill in a slice at a time: after each page load, every 30 minutes in the scheduler, or all at once with `npm run screener:refresh` (about 1,000 calls, a few minutes). A stock with no figure for a filtered field is left out of that filter, and the page says how many stocks have their detail so far. The page answers from the database; refreshes run after the response.
 
 ## Research tools
 

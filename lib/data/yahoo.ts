@@ -370,3 +370,13 @@ export async function getInsiders(ticker: string): Promise<InsiderActivity> {
   const s: Any = await call(`insiders ${ticker}`, (y) => y.quoteSummary(ticker, { modules: ["insiderTransactions", "netSharePurchaseActivity"] }, LOOSE));
   return mapInsiders(ticker, s);
 }
+
+/**
+ * Raw quotes for many tickers in one call (the stock screener asks for 100 at a time).
+ * Tickers Yahoo does not know are left out of the answer, not errors.
+ */
+export async function getQuotesBatch(tickers: string[]): Promise<Record<string, unknown>[]> {
+  if (!tickers.length) return [];
+  const res: Any = await call(`quotes (${tickers.length})`, (y) => y.quote(tickers, {}, LOOSE));
+  return (Array.isArray(res) ? res : [res]).filter((q: Any) => q && typeof q.symbol === "string");
+}

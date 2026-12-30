@@ -15,6 +15,7 @@ import { overBudget } from "../ai/budget";
 import { runMarketBrief } from "../ai/jobs/marketBrief";
 import { scoreAllStocks, scoreStock } from "../ai/jobs/stockCard";
 import { collectNightlyBatch, submitNightlyBatch } from "../ai/jobs/nightlyBatch";
+import { ensureScreenerFresh } from "../screener/data";
 
 const g = globalThis as unknown as { __marketPulseCron?: ScheduledTask[] };
 
@@ -96,6 +97,12 @@ export async function startScheduler() {
       await refreshProfileIfOld(st.id, st.ticker, st.profileFetchedAt);
     }
     return "earnings and profiles refreshed";
+  });
+  // Screener: quotes for the whole universe when stale, then a few minutes of fundamentals and
+  // candle figures for the stocks with the oldest. Every 30 minutes, at all hours.
+  add("screener", "10,40 * * * *", async () => {
+    await ensureScreenerFresh({ detailLimit: 600, budgetMs: 8 * 60_000 });
+    return "screener refreshed";
   });
   add("brief-morning", s.briefMorning, () => briefAndScore("morning"));
   add("brief-midday", s.briefMidday, () => briefAndScore("midday"));
