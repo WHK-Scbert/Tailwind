@@ -151,6 +151,7 @@ Beyond the daily scores, each stock and the portfolio as a whole have tools for 
 | Stock page, **Valuation** tab | Discounted cash flow calculator on free cash flow or earnings per share. Prefilled from the filings; every assumption is editable. Runs in the browser (`lib/valuation/dcf.ts`) | Financials above |
 | Stock page, **Fundamentals** tab | Insider trades and six-month buy and sell totals | Yahoo Finance |
 | Stock page, **Earnings** tab | Earnings call summary by Claude: themes, guidance changes, tone, company KPIs, sources. Runs only when you ask; stored in `doc_cache` | Claude with web search |
+| **Market** page | Index and VIX strip, 10-year yield, sector heatmap of 106 large US stocks (tile size is market value, colour is today's move), sector fund returns (today to one year), market breadth (advancers against decliners, share above the 50-day and 200-day averages, near 52-week highs and lows) and a US economic calendar with earnings of your stocks | Yahoo Finance for any provider setting (sample data in fixture mode), shared five-minute cache in `doc_cache`; the calendar is built in (`lib/overview/calendar.ts`) |
 | **Radar** page | Dip Finder (fall from 52-week high, 200-day and 50-day averages, RSI), earnings calendar with beat and miss record, price alerts | Database only |
 | **Holdings** page | Shares and cost per stock, value, gain, sector mix, estimated dividend income, and a portfolio review by Claude | Database, Yahoo dividend yields, Claude |
 | Portfolio cards | Price above or below its 200-day average | Database only |
@@ -161,6 +162,7 @@ Notes:
 - Per-share figures and share counts are adjusted for stock splits using Yahoo's split history.
 - The SEC asks automated clients to identify themselves. The app sends a generic User-Agent; set `SEC_USER_AGENT` in `.env.local` to send your own (for example an app name and contact address) if requests are refused.
 - Price alerts are checked against the latest stored price when they are listed. They show on the Radar page; nothing is emailed or pushed.
+- The economic calendar comes from the official 2027 schedules (Federal Reserve, BLS, BEA, Census Bureau, NYSE holidays), typed into `lib/overview/calendar.ts` with their sources. It runs to the end of 2027; add 2028 when the agencies publish it. It shows dates and times only, not forecasts or results. The daily market brief gets the coming week's high-impact releases as context.
 - The portfolio review describes concentration and risks. It is told not to give buy or sell recommendations.
 
 ## How it maps to the spec
