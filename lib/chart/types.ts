@@ -1,18 +1,57 @@
 // Shared chart types. Pure (no server imports): used by client components, the API route and tests.
 
 export interface Candle {
-  /** Trading day, YYYY-MM-DD. For weekly and monthly bars, the first trading day of the period. */
+  /**
+   * Trading day, YYYY-MM-DD. For weekly and monthly bars, the first trading day of the period.
+   * Intraday bars add the start time on the exchange's clock: "YYYY-MM-DD HH:MM". Both forms sort as
+   * text, so a daily anchor and an intraday bar can be compared directly.
+   */
   date: string;
   open: number;
   high: number;
   low: number;
   close: number;
   volume: number;
+  /** Intraday bars outside the regular session: pre-market or after hours. Absent for regular bars. */
+  session?: "pre" | "post";
 }
 
+/** Timeframes built from daily candles. Backtests and AI analysis work on these. */
 export const TIMEFRAMES = ["D", "W", "M"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
 export const TIMEFRAME_LABEL: Record<Timeframe, string> = { D: "Daily", W: "Weekly", M: "Monthly" };
+
+/** Intraday timeframes, fetched on demand from the data provider. */
+export const INTRADAY_TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h"] as const;
+export type IntradayTimeframe = (typeof INTRADAY_TIMEFRAMES)[number];
+/** Every timeframe the chart offers, shortest first. */
+export const CHART_TIMEFRAMES = [...INTRADAY_TIMEFRAMES, ...TIMEFRAMES] as const;
+export type ChartTimeframe = (typeof CHART_TIMEFRAMES)[number];
+export const CHART_TIMEFRAME_LABEL: Record<ChartTimeframe, string> = {
+  "1m": "1 minute",
+  "5m": "5 minutes",
+  "15m": "15 minutes",
+  "30m": "30 minutes",
+  "1h": "1 hour",
+  "4h": "4 hours",
+  ...TIMEFRAME_LABEL,
+};
+export const isIntraday = (tf: ChartTimeframe): tf is IntradayTimeframe => (INTRADAY_TIMEFRAMES as readonly string[]).includes(tf);
+/** Bar intervals the provider serves. 4-hour bars are built from 1-hour bars. */
+export const INTRADAY_INTERVALS = ["1m", "5m", "15m", "30m", "1h"] as const;
+export type IntradayInterval = (typeof INTRADAY_INTERVALS)[number];
+export const intervalFor = (tf: IntradayTimeframe): IntradayInterval => (tf === "4h" ? "1h" : tf);
+export const INTERVAL_MINUTES: Record<IntradayInterval, number> = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60 };
+
+/** Pre- or after-market price while the regular session is closed. */
+export interface ExtendedQuote {
+  session: "pre" | "post";
+  price: number;
+  change: number;
+  changePct: number;
+  /** ISO time of the last extended-hours trade. */
+  time: string;
+}
 
 /** A point anchored to a bar and a price, so drawings survive zooming and timeframe changes. */
 export interface Anchor {
