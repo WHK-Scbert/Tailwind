@@ -42,6 +42,10 @@ The key is read only on the server and never sent to the browser.
 | `MARKET_DATA_PROVIDER` | Optional | Unset: Yahoo Finance. `finnhub`: Finnhub and Twelve Data (needs both keys below). `fixture`: offline sample data. |
 | `FINNHUB_API_KEY`, `TWELVEDATA_API_KEY` | Optional | Only for `MARKET_DATA_PROVIDER=finnhub`. |
 | `ENABLE_SCHEDULER` | Optional | `true` runs the cron jobs inside `npm run dev` / `npm start`. |
+| `CRON_SECRET` | For alert messages | Any long random string. Guards `/api/cron/alerts`, which checks price alerts and sends their messages. Vercel Cron sends it by itself. See "Price alert messages" below. |
+| `RESEND_API_KEY`, `ALERT_EMAIL_FROM` | For alert emails | A [Resend](https://resend.com) API key, and the sender, such as `Tailwind <alerts@yourdomain.com>` on a domain verified in Resend. Without a sender, Resend's test address is used, which only delivers to your own Resend account's email. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | For push messages | Keys for browser push. Make a pair with `npx web-push generate-vapid-keys`. `VAPID_SUBJECT` is a `mailto:` address or the site's URL (default: the site's URL on Vercel). |
+| `APP_URL` | Optional | The site's address, for links in alert emails. On Vercel the production address is used when unset. |
 
 ## Database
 
@@ -85,7 +89,7 @@ Then add `ANTHROPIC_API_KEY` and `APP_PASSWORD` as above and redeploy. Anyone ca
 Limits on Vercel:
 
 - Without `DATABASE_URL` set to a Neon connection string, the database lives in memory. The portfolio, scores, settings and the usage log are then wiped whenever Vercel starts a fresh instance, the budget cap is not reliable, and agent teams and runs stay in the browser. Settings says which database is in use.
-- The scheduler does not run. Use the refresh buttons.
+- The scheduler does not run. Use the refresh buttons. Price alerts are the exception: see below.
 - A single agent turn must finish within 5 minutes.
 
 ### Scheduled jobs
@@ -102,6 +106,21 @@ Either set `ENABLE_SCHEDULER=true` and keep `npm run dev` (or `npm start`) runni
 | Nightly card scores (Batch API, 50% off) | 22:00 Sunday to Thursday; results collected every 30 minutes |
 
 Cron times can be changed in Settings.
+
+### Price alert messages
+
+When a price alert fires, Tailwind sends an email and/or a browser push message, as each person chooses under Notifications on the Radar page. Each alert fires once. Alerts are checked:
+
+- by `GET /api/cron/alerts`, which fetches a fresh quote for every stock with a waiting alert (stocks while the US market is open, cryptocurrencies at any hour), then sends the messages. It needs `CRON_SECRET`;
+- after the quotes job of the local scheduler, after "Refresh now", and when the Radar page loads.
+
+On Vercel, something has to call `/api/cron/alerts`:
+
+1. Set `CRON_SECRET`, `RESEND_API_KEY` (and `ALERT_EMAIL_FROM`), and the three `VAPID_*` variables in Vercel, then redeploy.
+2. `vercel.json` already asks Vercel Cron to call it once a day, 10 minutes after the close (21:10 UTC, weekdays). That is all the Hobby plan allows.
+3. For checks every 5 minutes, add two repository secrets on GitHub (Settings, Secrets and variables, Actions): `TAILWIND_URL` (the site address) and `CRON_SECRET` (the same value). The workflow `.github/workflows/price-alerts.yml` then calls the endpoint every 5 minutes while the market is open and every 30 minutes otherwise. GitHub can start a scheduled run a few minutes late. On Vercel Pro you can instead change the schedule in `vercel.json` to `*/5 * * * *`.
+
+On iPhone and iPad, push messages only arrive when Tailwind was added to the Home Screen and opened from there.
 
 ## Commands
 
@@ -160,7 +179,7 @@ Notes:
 - SEC data covers companies that file with the SEC in XBRL (US listings, roughly 2009 onwards). Others show "no financial history". Companies label items differently, so a single chart can be empty for one company.
 - Per-share figures and share counts are adjusted for stock splits using Yahoo's split history.
 - The SEC asks automated clients to identify themselves. The app sends a generic User-Agent; set `SEC_USER_AGENT` in `.env.local` to send your own (for example an app name and contact address) if requests are refused.
-- Price alerts are checked against the latest stored price when they are listed. They show on the Radar page; nothing is emailed or pushed.
+- Price alerts are sent by email (Resend) and browser push once they fire. See "Price alert messages".
 - The portfolio review describes concentration and risks. It is told not to give buy or sell recommendations.
 
 ## How it maps to the spec

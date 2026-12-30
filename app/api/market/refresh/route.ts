@@ -7,6 +7,7 @@ import { aiConfigured } from "@/lib/ai/client";
 import { assertBudget } from "@/lib/ai/budget";
 import { runMarketBrief } from "@/lib/ai/jobs/marketBrief";
 import { scoreAllStocks } from "@/lib/ai/jobs/stockCard";
+import { checkAlerts } from "@/lib/alerts/check";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -24,6 +25,8 @@ export async function POST(req: Request) {
         quoteErrors.push(`${s.ticker}: ${(e as Error).message}`);
       }
     }
+    // New prices can fire price alerts on any account; send those messages now.
+    await checkAlerts().catch((e) => console.error(`[alerts] check after refresh failed: ${(e as Error).message}`));
     if (!aiConfigured()) {
       return NextResponse.json({ ok: true, quotesOnly: true, quoteErrors, note: "Claude is not configured, so only prices were refreshed." });
     }
