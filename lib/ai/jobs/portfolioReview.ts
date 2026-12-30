@@ -5,6 +5,8 @@ import { z } from "zod";
 import { getDoc, putDoc } from "../../data/docCache";
 import { uid } from "../../auth/current";
 import type { PortfolioReview, StoredPortfolioReview } from "../../insights/types";
+import { replyLanguageInstruction } from "../../i18n/ai";
+import { getLocale } from "../../i18n/server";
 import { assertBudget } from "../budget";
 import { runStructured } from "../client";
 import { ROLE, untrusted } from "../prompts/shared";
@@ -76,7 +78,7 @@ export async function runPortfolioReview(holdings: ReviewHolding[], totals: { va
   const res = await runStructured({
     job: "portfolio_review",
     schema: PortfolioReviewSchema,
-    system: SYSTEM,
+    system: [SYSTEM, replyLanguageInstruction(await getLocale())].filter(Boolean).join("\n\n"),
     user: untrusted("portfolio", JSON.stringify(input, null, 1)),
     check: (d) => {
       // A ticker-looking word that is not a holding is most likely a made-up company.

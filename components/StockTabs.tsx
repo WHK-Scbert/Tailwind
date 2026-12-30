@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { useI18n } from "./I18nProvider";
 
 const ALL_TABS = ["Analysis", "Chart", "Technicals", "Fundamentals", "Financials", "Valuation", "Earnings", "News", "Research", "Ask Claude"] as const;
 export type TabName = (typeof ALL_TABS)[number];
@@ -27,6 +28,7 @@ export function StockTabs({ panels, counts }: { panels: Partial<Record<TabName, 
   // A tab with no panel is left out (a cryptocurrency has no financials or earnings).
   const TABS = ALL_TABS.filter((t) => panels[t] !== undefined);
   const [tab, setTabState] = useState<TabName>("Analysis");
+  const { d } = useI18n();
   const [opened, setOpened] = useState<ReadonlySet<TabName>>(new Set<TabName>(["Analysis"]));
   const setTab = (t: TabName) => {
     setTabState(t);
@@ -44,7 +46,7 @@ export function StockTabs({ panels, counts }: { panels: Partial<Record<TabName, 
   return (
     <div>
       <div className="sticky top-[53px] z-30 -mx-4 overflow-x-auto bg-bg/80 px-4 py-2 backdrop-blur-xl sm:-mx-6 sm:px-6">
-        <div role="tablist" aria-label="Stock detail" className="seg" onKeyDown={onKey}>
+        <div role="tablist" aria-label={d.stock.tablistLabel} className="seg" onKeyDown={onKey}>
           {TABS.map((t) => (
             <button
               key={t}
@@ -60,7 +62,7 @@ export function StockTabs({ panels, counts }: { panels: Partial<Record<TabName, 
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ color: tab === t ? "var(--accent)" : undefined }}>
                 {ICONS[t]}
               </svg>
-              {t}
+              {d.stock.tabs[t] ?? t}
               {counts?.[t] !== undefined && <span className="num rounded-md bg-fg/10 px-1.5 text-[11px] text-fg2">{counts[t]}</span>}
             </button>
           ))}

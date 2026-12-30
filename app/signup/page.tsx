@@ -1,13 +1,18 @@
 import type { Metadata } from "next";
 import { AuthForm } from "@/components/AuthForm";
 import { AuthShell } from "@/components/AuthShell";
+import { fmt } from "@/lib/i18n/config";
+import { getI18n } from "@/lib/i18n/server";
 import { PLANS } from "@/lib/plans";
 
-export const metadata: Metadata = { title: "Create account · Tailwind" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getI18n()).d.auth.signupMetaTitle };
+}
 
-export default function SignupPage() {
+export default async function SignupPage() {
+  const { d } = await getI18n();
   return (
-    <AuthShell title="Create your account" sub={`Free to start: ${PLANS.free.stocks} stocks and ${PLANS.free.aiPerDay} AI requests a day. No card needed.`}>
+    <AuthShell title={d.auth.signupTitle} sub={fmt(d.auth.signupSub, { stocks: PLANS.free.stocks, ai: PLANS.free.aiPerDay })}>
       <AuthForm mode="signup" />
     </AuthShell>
   );

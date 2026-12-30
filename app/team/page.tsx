@@ -5,21 +5,32 @@ import { Workspace } from "@/components/team/Workspace";
 import { teamLock } from "@/lib/team/access";
 import { sampleMode } from "@/lib/team/sample";
 import { LIMITS } from "@/lib/team/types";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Agent team · Tailwind" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getI18n()).d.pages.team.metaTitle };
+}
 
 export default async function TeamPage({ searchParams }: { searchParams: Promise<{ ticker?: string }> }) {
   const { ticker } = await searchParams;
+  const t = (await getI18n()).d.pages.team;
   const symbol = typeof ticker === "string" && /^[A-Za-z0-9.\-]{1,10}$/.test(ticker) ? ticker.toUpperCase() : "";
   const initialGoal = symbol ? `Build the bull and bear case for ${symbol} over the next 6 months.`.slice(0, LIMITS.goalChars) : "";
   const configured = aiConfigured();
   const sample = sampleMode();
   return (
     <div>
-      <PageHeader eyebrow="Research desk" title={<>Agent <span className="brand-text">team</span></>}>
-        Deploy a team of Claude agents on one goal. Each agent gathers its own kind of data. A lead agent reads what they bring back, sends them out again where
-        something is missing, and writes the briefing.
+      <PageHeader
+        eyebrow={t.eyebrow}
+        title={
+          <>
+            {t.titleA}
+            <span className="brand-text">{t.titleB}</span>
+          </>
+        }
+      >
+        {t.intro}
       </PageHeader>
       {sample && (
         <p className="mt-4">

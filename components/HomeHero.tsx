@@ -1,5 +1,7 @@
 import type { BriefView, PortfolioItem } from "@/lib/queries";
 import { formatNyDate, formatNyDateTime, formatNyTime } from "@/lib/market/hours";
+import { fmt } from "@/lib/i18n/config";
+import { getI18n } from "@/lib/i18n/server";
 import { formatSigned, scoreHue } from "@/lib/ui";
 import { RefreshButton } from "./RefreshButton";
 import { ScoreDial } from "./Score";
@@ -16,7 +18,7 @@ function Stat({ label, children, sub }: { label: string; children: React.ReactNo
 }
 
 /** Top of the landing page: the brief in one paragraph, the market mood dial, and a strip of portfolio figures. */
-export function HomeHero({
+export async function HomeHero({
   brief,
   items,
   updated,
@@ -29,6 +31,8 @@ export function HomeHero({
   sample: boolean;
   claudeConfigured: boolean;
 }) {
+  const { d } = await getI18n();
+  const t = d.home;
   const ageH = brief ? (Date.now() - new Date(brief.runAt).getTime()) / 3600_000 : 0;
   const stale = brief ? brief.stale || ageH > 26 : false;
   const mood = brief && brief.factors.length ? brief.factors.reduce((s, f) => s + f.score, 0) / brief.factors.length : null;
@@ -50,34 +54,35 @@ export function HomeHero({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 id="brief-h" className="eyebrow">
-              Today&apos;s brief
+              {t.todaysBrief}
             </h1>
             <span className="text-xs text-fg3">
               {formatNyDate(new Date())}
-              {updated && <> · prices updated {formatNyTime(updated)}</>}
+              {updated && <> · {fmt(t.pricesUpdated, { time: formatNyTime(updated) })}</>}
             </span>
             {sample && <SampleTag />}
             {!claudeConfigured && (
               <span className="pill" style={{ "--tone": "var(--warn)" } as React.CSSProperties}>
-                Claude not configured
+                {t.claudeNotConfigured}
               </span>
             )}
-            {stale && <StaleTag reason={brief?.stale?.reason ?? "Brief is more than a day old"} />}
+            {stale && <StaleTag reason={brief?.stale?.reason ?? t.briefOld} />}
           </div>
           {brief ? (
             <>
               <p className="serif mt-4 max-w-4xl text-[1.75rem] leading-[1.22] sm:text-[2.25rem]">{brief.summary}</p>
               <p className="mt-4 text-xs text-fg3">
-                Written {formatNyDateTime(brief.runAt)} · {brief.model}
+                {fmt(t.written, { when: formatNyDateTime(brief.runAt) })} · {brief.model}
               </p>
             </>
           ) : (
             <>
               <p className="serif mt-4 max-w-3xl text-[1.75rem] leading-[1.22] sm:text-[2.25rem]">
-                No market brief yet. <span className="text-fg2">The first one turns today&apos;s headlines into a summary, key drivers and factor scores.</span>
+                {t.noBriefA}
+                <span className="text-fg2">{t.noBriefB}</span>
               </p>
               <p className="mt-4 max-w-2xl text-sm text-fg2">
-                {claudeConfigured ? "Press Refresh now to write the first brief." : "Add ANTHROPIC_API_KEY to .env.local, then press Refresh now. Or run npm run db:demo for sample data."}
+                {claudeConfigured ? t.pressRefresh : t.addKey}
               </p>
             </>
           )}
@@ -87,25 +92,26 @@ export function HomeHero({
         </div>
         {mood !== null && (
           <div className="flex flex-col items-center lg:px-4">
-            <p className="eyebrow mb-2">Market mood</p>
-            <ScoreDial value={mood} kind="Market mood" display={signed1(mood)} size={220} />
-            <p className="mt-3 text-center text-xs text-fg3">Average of {brief!.factors.length} factor scores</p>
+            <p className="eyebrow mb-2">{t.marketMood}</p>
+            <ScoreDial value={mood} kind={t.marketMood} display={signed1(mood)} size={220} />
+            <p className="mt-3 text-center text-xs text-fg3">{fmt(t.moodAverage, { n: brief!.factors.length })}</p>
           </div>
         )}
       </div>
       {items.length > 0 && (
         <div className="relative overflow-hidden border-t border-hair">
         <dl className="-ml-px -mt-px grid grid-cols-2 lg:grid-cols-4">
-          <Stat label="Tracking" sub={`${scored.length} scored`}>
-            {items.length} {items.length === 1 ? "stock" : "stocks"}
+          <Stat label={t.tracking} sub={fmt(t.scored, { n: scored.length })}>
+            {items.length} {items.length === 1 ? t.oneStock : t.manyStocks}
           </Stat>
-          <Stat label="Average outlook" sub="across scored stocks">
-            {avgOutlook === null ? <span className="text-fg3">n/a</span> : <span style={{ color: scoreHue(Math.round(avgOutlook)) }}>{signed1(avgOutlook)}</span>}
+          <Stat label={t.averageOutlook} sub={t.acrossScored}>
+            {avgOutlook === null ? <span className="text-fg3">{d.common.notAvailable}</span> : <span style={{ color: scoreHue(Math.round(avgOutlook)) }}>{signed1(avgOutlook)}</span>}
           </Stat>
-          <Stat label="Today" sub="by latest stored quote">
-            <span style={{ color: "var(--pos-mid)" }}>{up} up</span> <span className="text-fg3">·</span> <span style={{ color: "var(--neg-mid)" }}>{down} down</span>
+          <Stat label={t.today} sub={t.byLatestQuote}>
+            <span style={{ color: "var(--pos-mid)" }}>{fmt(t.up, { n: up })}</span> <span className="text-fg3">·</span>{" "}
+            <span style={{ color: "var(--neg-mid)" }}>{fmt(t.down, { n: down })}</span>
           </Stat>
-          <Stat label="Strongest / weakest outlook" sub={best ? undefined : "No scores yet"}>
+          <Stat label={t.strongestWeakest} sub={best ? undefined : t.noScores}>
             {best ? (
               <>
                 {best.stock.ticker} <span style={{ color: scoreHue(best.score!.outlook) }}>{formatSigned(best.score!.outlook)}</span>
@@ -117,7 +123,7 @@ export function HomeHero({
                 )}
               </>
             ) : (
-              <span className="text-fg3">n/a</span>
+              <span className="text-fg3">{d.common.notAvailable}</span>
             )}
           </Stat>
         </dl>

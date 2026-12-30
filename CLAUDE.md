@@ -43,3 +43,14 @@ The design spec is the source of truth for behaviour. README.md lists where the 
 - A cryptocurrency is a ticker in the form `BTC-USD` (`isCrypto` in `lib/asset.ts`, pure, shared with client code). Check tickers with `validTicker`, not a local regex.
 - `getProvider()` wraps every provider in `CryptoAwareProvider`: crypto quotes, candles, profile, news and search come from Yahoo Finance (the sample provider in demo mode), whatever serves stocks. A cryptocurrency has no earnings, fundamentals, financials, valuation or insiders: the stock page leaves those tabs out and the score shares the earnings weight among the other three (`weightsFor`).
 - The app is analysis only. No trading, wallet or transfer features.
+
+## Languages (English and Thai)
+
+- The app speaks English and Thai (`lib/i18n/config.ts`). The language is the `tailwind-lang` cookie, set by `components/LanguageSwitcher.tsx` in the header; with no cookie the browser's Accept-Language decides, then English. It is not stored on the account.
+- Strings live in `lib/i18n/dictionaries/` (`en.ts` is the source, `th.ts` must match it: the `Dictionary` type and `tests/i18n.test.ts` fail on a missing key or a lost `{placeholder}`). Fill placeholders with `fmt()`.
+- Server components: `const { locale, d } = await getI18n()` from `lib/i18n/server.ts`. Client components: `const { d } = useI18n()` from `components/I18nProvider.tsx`. Never import `lib/i18n/server.ts` from a client component.
+- New user-facing text goes in both dictionaries. Tickers, product names and abbreviations such as RSI and EPS stay in English in Thai text.
+- Nav labels are looked up by path in `d.nav.links`, so a new nav link needs only an entry there (English label is the fallback).
+- AI replies: pass `locale: await getLocale()` to `streamChatReply`; for other prompts append `replyLanguageInstruction(locale)` (`lib/i18n/ai.ts`) after the cache breakpoint. Read the locale before starting a stream. Shared AI output stored for every account (scores, stock cards, the market brief, deep research) stays in English.
+- Thai glyphs come from Noto Sans Thai, which sits in every font stack in `app/globals.css`; `:lang(th)` rules there loosen line height and drop letter-spacing.
+- To add a language (Chinese is planned), follow the steps at the top of `lib/i18n/config.ts`.

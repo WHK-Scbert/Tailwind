@@ -2,7 +2,9 @@
 // The three plans side by side. Signed out: each leads to sign-up. Signed in: change or ask for a plan.
 import Link from "next/link";
 import { useState } from "react";
+import { fmt } from "@/lib/i18n/config";
 import { PLANS, PUBLIC_PLANS, type PlanId } from "@/lib/plans";
+import { useI18n } from "./I18nProvider";
 
 export interface PlanAccount {
   plan: PlanId;
@@ -15,6 +17,8 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
   const [account, setAccount] = useState(initial);
   const [busy, setBusy] = useState<PlanId | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { d } = useI18n();
+  const t = d.plans;
 
   async function choose(plan: PlanId) {
     setBusy(plan);
@@ -22,7 +26,7 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
     try {
       const res = await fetch("/api/account", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "plan", plan }) });
       const body = (await res.json().catch(() => null)) as { account?: PlanAccount; error?: string } | null;
-      if (!res.ok || !body?.account) setError(body?.error ?? "Could not change the plan. Try again.");
+      if (!res.ok || !body?.account) setError(body?.error ?? t.errChange);
       else {
         const moved = body.account.plan !== account?.plan;
         setAccount(body.account);
@@ -30,7 +34,7 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
         if (moved) window.location.reload();
       }
     } catch {
-      setError("Could not reach the server. Try again.");
+      setError(t.errServer);
     }
     setBusy(null);
   }
@@ -48,9 +52,9 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
       const body = (await res.json().catch(() => null)) as { url?: string; changed?: boolean; error?: string } | null;
       if (res.ok && body?.url) return window.location.assign(body.url);
       if (res.ok && body?.changed) return window.location.reload();
-      setError(body?.error ?? "Could not reach the payment page. Try again.");
+      setError(body?.error ?? t.errPayment);
     } catch {
-      setError("Could not reach the server. Try again.");
+      setError(t.errServer);
     }
     setBusy(null);
   }
@@ -66,6 +70,7 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
           const isCurrent = account?.plan === p.id;
           const asked = account?.requestedPlan === p.id;
           const cheaper = current ? (p.priceUsd ?? 0) < (current.priceUsd ?? Infinity) : false;
+          const info = d.planInfo[p.id];
           return (
             <section
               key={p.id}
@@ -75,19 +80,19 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
             >
               {featured && (
                 <span className="absolute -top-2.5 left-6 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: "var(--accent)", color: "var(--on-accent)" }}>
-                  Most room for the price
+                  {t.featured}
                 </span>
               )}
               <h3 id={`plan-${p.id}`} className="eyebrow">
-                {p.name}
+                {info.name}
               </h3>
               <p className="mt-3 flex items-baseline gap-1.5">
                 <span className="num text-4xl font-semibold">${p.priceUsd}</span>
-                <span className="text-sm text-fg2">{p.priceUsd ? "a month" : "forever"}</span>
+                <span className="text-sm text-fg2">{p.priceUsd ? t.aMonth : t.forever}</span>
               </p>
-              <p className="mt-2 text-sm text-fg2">{p.blurb}</p>
+              <p className="mt-2 text-sm text-fg2">{info.blurb}</p>
               <ul className="mb-6 mt-5 space-y-2.5 text-sm">
-                {p.features.map((f) => (
+                {info.features.map((f) => (
                   <li key={f} className="flex gap-2.5">
                     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden className="mt-0.5 shrink-0">
                       <path d="M3.5 8.5 6.5 11.5 12.5 4.5" fill="none" stroke="var(--accent-2)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -99,32 +104,32 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
               <div className="mt-auto">
                 {!account ? (
                   <Link href="/signup" className={`btn w-full !py-2.5 ${featured ? "btn-primary" : ""}`} style={featured ? undefined : { color: "var(--text)" }}>
-                    {p.priceUsd ? "Start free, upgrade later" : "Start free"}
+                    {p.priceUsd ? t.startFreeUpgrade : t.startFree}
                   </Link>
                 ) : isCurrent ? (
                   <p className="btn w-full !cursor-default !py-2.5" aria-current="true">
-                    Your plan
+                    {t.yourPlan}
                   </p>
                 ) : account.plan === "owner" ? (
-                  <p className="py-2.5 text-center text-sm text-fg3">Included in Owner</p>
+                  <p className="py-2.5 text-center text-sm text-fg3">{t.includedInOwner}</p>
                 ) : billing && subscribed && !p.priceUsd ? (
                   <button className="btn w-full !py-2.5" onClick={() => pay("portal")} disabled={busy !== null}>
-                    {busy === p.id ? "One moment…" : "Cancel in billing"}
+                    {busy === p.id ? d.common.oneMoment : t.cancelInBilling}
                   </button>
                 ) : billing && p.priceUsd ? (
                   <button className={`btn w-full !py-2.5 ${featured ? "btn-primary" : ""}`} onClick={() => pay(p.id)} disabled={busy !== null}>
-                    {busy === p.id ? "One moment…" : subscribed ? `Switch to ${p.name}` : `Subscribe to ${p.name}`}
+                    {busy === p.id ? d.common.oneMoment : fmt(subscribed ? t.switchTo : t.subscribeTo, { name: info.name })}
                   </button>
                 ) : asked ? (
                   <div className="text-center">
-                    <p className="btn w-full !cursor-default !py-2.5">Upgrade requested</p>
+                    <p className="btn w-full !cursor-default !py-2.5">{t.upgradeRequested}</p>
                     <button className="mt-2 text-xs text-fg2 underline" onClick={() => choose(account.plan)} disabled={busy !== null}>
-                      Cancel request
+                      {t.cancelRequest}
                     </button>
                   </div>
                 ) : (
                   <button className={`btn w-full !py-2.5 ${featured ? "btn-primary" : ""}`} onClick={() => choose(p.id)} disabled={busy !== null}>
-                    {busy === p.id ? "One moment…" : cheaper ? `Switch to ${p.name}` : `Request ${p.name}`}
+                    {busy === p.id ? d.common.oneMoment : fmt(cheaper ? t.switchTo : t.requestPlan, { name: info.name })}
                   </button>
                 )}
               </div>
@@ -139,19 +144,19 @@ export function PlanCards({ account: initial, billing = false }: { account: Plan
       )}
       {billing ? (
         <p className="mt-5 text-center text-xs text-fg3">
-          Paid plans are billed monthly through Stripe and renew until you cancel. Switching between Plus and Pro is prorated.
+          {t.billingNote}
           {subscribed && (
             <>
               {" "}
               <button className="underline" onClick={() => pay("portal")} disabled={busy !== null}>
-                Manage billing
+                {t.manageBilling}
               </button>
             </>
           )}
         </p>
       ) : (
         <p className="mt-5 text-center text-xs text-fg3">
-          Online payment is not set up yet. Asking for Plus or Pro sends a request, and the site owner switches your account by hand. Nothing is charged here.
+          {t.noBillingNote}
         </p>
       )}
     </div>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AlertsPanel } from "@/components/AlertsPanel";
 import { PageHeader, SectionHead } from "@/components/PageHeader";
+import { getI18n } from "@/lib/i18n/server";
 import { EmptyState } from "@/components/States";
 import { DIP_LABEL, dipLevel, type DipLevel } from "@/lib/dips";
 import { dipFinder, earningsCalendarAll, listAlerts } from "@/lib/radar";
@@ -20,12 +21,12 @@ function daysUntil(date: string): number {
 }
 
 export default async function RadarPage() {
-  const [dips, cal, alerts] = await Promise.all([dipFinder(), earningsCalendarAll(), listAlerts()]);
+  const [dips, cal, alerts, { d: dict }] = await Promise.all([dipFinder(), earningsCalendarAll(), listAlerts(), getI18n()]);
   const tickers = dips.map((d) => ({ ticker: d.stock.ticker, price: d.trend?.price ?? null }));
   return (
     <div className="space-y-10">
-      <PageHeader eyebrow="Across your portfolio" title="Radar">
-        Which stocks have fallen from their highs, who reports earnings next, and price levels you asked to be told about.
+      <PageHeader eyebrow={dict.pages.radar.eyebrow} title={dict.pages.radar.title}>
+        {dict.pages.radar.intro}
       </PageHeader>
 
       <section aria-labelledby="dips-h">

@@ -8,6 +8,8 @@ import { dataMode } from "../data/composite";
 import { loadFundamentals } from "../data/fundamentals";
 import type { Fundamentals } from "../types";
 import { analysisView, earningsView, newsView, stockView, technicalsView } from "../views";
+import type { Locale } from "../i18n/config";
+import { replyLanguageInstruction } from "../i18n/ai";
 import { getClient, logUsage, usageFromResponse } from "./client";
 import { MODELS } from "./models";
 
@@ -118,8 +120,11 @@ export function streamChatReply(opts: {
   dataTag?: string;
   /** Events sent before Claude's text, such as computed results the page shows while Claude writes. */
   prelude?: object[];
+  /** The reader's language (getLocale() in lib/i18n/server.ts). Claude answers in it. */
+  locale?: Locale;
 }): Response {
-  const { client, snapshot, messages, signal, instructions = INSTRUCTIONS, job = "chat", dataTag = "market_data", prelude = [] } = opts;
+  const { client, snapshot, messages, signal, instructions = INSTRUCTIONS, job = "chat", dataTag = "market_data", prelude = [], locale = "en" } = opts;
+  const language = replyLanguageInstruction(locale);
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -142,6 +147,8 @@ export function streamChatReply(opts: {
               { type: "text", text: instructions },
               // Cache breakpoint after the snapshot: instructions + data are reused by follow-up questions.
               { type: "text", text: `<${dataTag}>\n${snapshot}\n</${dataTag}>`, cache_control: { type: "ephemeral" } },
+              // After the breakpoint, so every language shares the cached instructions and data.
+              ...(language ? [{ type: "text" as const, text: language }] : []),
             ],
             messages,
           },
