@@ -206,4 +206,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS holdings_user_stock ON holdings (user_id, stoc
 ALTER TABLE team_docs ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE team_docs DROP CONSTRAINT IF EXISTS team_docs_pkey;
 CREATE UNIQUE INDEX IF NOT EXISTS team_docs_user_kind_id ON team_docs (user_id, kind, id);
+CREATE TABLE IF NOT EXISTS screener_rows (
+  ticker TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  sector TEXT NOT NULL,
+  industry TEXT NOT NULL DEFAULT '',
+  quote_json TEXT,
+  quote_at TEXT,
+  detail_json TEXT,
+  detail_at TEXT
+);
 `;

@@ -38,6 +38,8 @@ The design spec is the source of truth for behaviour. README.md lists where the 
 - Custom chart indicators (`lib/chart/customIndicator.ts`, shared with client components) are JavaScript written by Claude (`lib/chart/indicatorWriter.ts`, job `indicator`) or by the user. The server never runs that code: it only checks it as text. The browser runs it in a Web Worker (`components/chart/runIndicator.ts`). Indicators are kept in localStorage only, so one person's code never runs in another person's browser.
 - Drawing tools are listed once, in `TOOL_GROUPS` in `lib/chart/types.ts`. A new tool needs an entry there and a painter in `components/chart/moreDrawings.ts`.
 
+- The screener (`lib/screener/`) stores market data for the S&P 500 plus watched stocks in `screener_rows`. `lib/screener/types.ts` (fields, screens, presets, `runScreen`) is shared with client components, so it must not import server code. Every figure is in the unit a person types (percent as percent, market cap in billions); keep `compute.ts`, the field list and the AI prompt in step when adding a field. The browser filters and sorts; the server only serves rows and refreshes them after the response (`ensureScreenerFresh`).
+
 ## Cryptocurrencies
 
 - A cryptocurrency is a ticker in the form `BTC-USD` (`isCrypto` in `lib/asset.ts`, pure, shared with client code). Check tickers with `validTicker`, not a local regex.

@@ -274,3 +274,17 @@ export const userUsage = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
 );
+
+// added: the stock screener's universe (lib/screener/data.ts). Market data, shared by all accounts.
+// The batched quote and the slower per-stock detail (fundamentals and candle figures) are stored
+// apart, so a quote refresh never wipes the detail and the other way round.
+export const screenerRows = pgTable("screener_rows", {
+  ticker: text("ticker").primaryKey(),
+  name: text("name").notNull(),
+  sector: text("sector").notNull(),
+  industry: text("industry").notNull().default(""),
+  quoteJson: text("quote_json"),
+  quoteAt: text("quote_at"),
+  detailJson: text("detail_json"),
+  detailAt: text("detail_at"),
+});

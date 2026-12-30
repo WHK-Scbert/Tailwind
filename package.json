@@ -15,7 +15,8 @@
     "db:demo": "tsx scripts/demo-data.ts",
     "fetch:ticker": "tsx scripts/fetch-ticker.ts",
     "jobs": "tsx scripts/run-scheduler.ts",
-    "dev:demo": "tsx scripts/dev-demo.ts"
+    "dev:demo": "tsx scripts/dev-demo.ts",
+    "screener:refresh": "tsx scripts/screener-refresh.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
