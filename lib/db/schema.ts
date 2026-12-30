@@ -274,3 +274,25 @@ export const userUsage = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
 );
+
+// added: how each account wants to hear about a price alert that fires. No row means email on, push off.
+export const alertSettings = pgTable("alert_settings", {
+  userId: integer("user_id").primaryKey(),
+  email: boolean("email").notNull().default(true),
+  push: boolean("push").notNull().default(false),
+  updatedAt: text("updated_at").notNull(),
+});
+
+// added: browsers that agreed to receive push messages, one row per browser. Removed when the push service says it is gone.
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
+    userId: integer("user_id").notNull(),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("push_user_idx").on(t.userId)],
+);

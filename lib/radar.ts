@@ -7,6 +7,8 @@ import { trendRead, type TrendRead } from "./dips";
 import { BadRequestError } from "./errors";
 import { listStocks, type StockRow, watches } from "./queries";
 import { uid } from "./auth/current";
+import { claimAlerts } from "./alerts/claim";
+import { deliver } from "./alerts/notify";
 
 /** Latest stored price per stock id, in one query. */
 export async function latestPrices(): Promise<Map<number, { price: number; changePct: number; fetchedAt: string }>> {
@@ -87,7 +89,7 @@ export interface AlertView {
   distancePct: number | null;
 }
 
-/** Lists alerts and marks any whose level the stored price has now passed. */
+/** Lists alerts, and marks and sends any whose level the stored price has now passed. */
 export async function listAlerts(): Promise<AlertView[]> {
   const db = await getDb();
   const user = await uid();
@@ -118,7 +120,11 @@ export async function listAlerts(): Promise<AlertView[]> {
       distancePct: last ? (a.price / last - 1) * 100 : null,
     });
   }
-  if (newly.length) await db.update(priceAlerts).set({ triggeredAt: now }).where(inArray(priceAlerts.id, newly));
+  if (newly.length) {
+    // Mark them and send the email and push messages, unless a scheduled check got there first.
+    const fired = await claimAlerts(newly, prices);
+    if (fired.length) await deliver(fired);
+  }
   return out;
 }
 

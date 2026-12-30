@@ -1,11 +1,14 @@
 "use client";
-// Price alerts: a level per stock, checked against the latest stored price whenever this list loads.
+// Price alerts: a level per stock. Checked on a schedule (/api/cron/alerts), after each refresh and when
+// this list loads; a fired alert is sent by email and push as the account chose.
 import { useState } from "react";
 import type { AlertView } from "@/lib/radar";
+import type { NotifySettingsView } from "@/lib/alerts/types";
+import { AlertNotifications } from "./AlertNotifications";
 import { priceText } from "@/lib/ui";
 import { api, type ApiErr } from "./States";
 
-export function AlertsPanel({ initial, tickers }: { initial: AlertView[]; tickers: { ticker: string; price: number | null }[] }) {
+export function AlertsPanel({ initial, tickers, notify }: { initial: AlertView[]; tickers: { ticker: string; price: number | null }[]; notify: NotifySettingsView }) {
   const [alerts, setAlerts] = useState(initial);
   const [ticker, setTicker] = useState(tickers[0]?.ticker ?? "");
   const [price, setPrice] = useState("");
@@ -82,7 +85,7 @@ export function AlertsPanel({ initial, tickers }: { initial: AlertView[]; ticker
       </form>
 
       {!alerts.length ? (
-        <p className="text-sm text-fg2">No alerts yet. Set a price level above and it will show as triggered here once the stored price passes it.</p>
+        <p className="text-sm text-fg2">No alerts yet. Set a price level above and you will be told once the price reaches it.</p>
       ) : (
         <ul className="grid gap-3 md:grid-cols-2">
           {[...hit, ...waiting].map((a) => (
@@ -114,7 +117,7 @@ export function AlertsPanel({ initial, tickers }: { initial: AlertView[]; ticker
           ))}
         </ul>
       )}
-      <p className="text-xs text-fg3">Alerts are checked against the latest stored price when this page loads and after each data refresh. They show here; no email or push message is sent.</p>
+      <AlertNotifications initial={notify} />
     </div>
   );
 }

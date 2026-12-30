@@ -1,11 +1,14 @@
 // Radar: dips, upcoming earnings and price alerts across the portfolio.
-// Renders from the database only: no provider or Claude calls.
+// Renders from the database only: no provider or Claude calls. An alert that fires as the page
+// loads is sent by email and push (lib/alerts/notify.ts).
 import Link from "next/link";
 import { AlertsPanel } from "@/components/AlertsPanel";
 import { PageHeader, SectionHead } from "@/components/PageHeader";
 import { EmptyState } from "@/components/States";
 import { DIP_LABEL, dipLevel, type DipLevel } from "@/lib/dips";
 import { dipFinder, earningsCalendarAll, listAlerts } from "@/lib/radar";
+import { getNotifySettings } from "@/lib/alerts/notify";
+import { uid } from "@/lib/auth/current";
 import { priceText } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +23,7 @@ function daysUntil(date: string): number {
 }
 
 export default async function RadarPage() {
-  const [dips, cal, alerts] = await Promise.all([dipFinder(), earningsCalendarAll(), listAlerts()]);
+  const [dips, cal, alerts, notify] = await Promise.all([dipFinder(), earningsCalendarAll(), listAlerts(), uid().then(getNotifySettings)]);
   const tickers = dips.map((d) => ({ ticker: d.stock.ticker, price: d.trend?.price ?? null }));
   return (
     <div className="space-y-10">
@@ -175,7 +178,7 @@ export default async function RadarPage() {
 
       <section aria-labelledby="alerts-h">
         <SectionHead id="alerts-h" title="Price alerts" />
-        <AlertsPanel initial={alerts} tickers={tickers} />
+        <AlertsPanel initial={alerts} tickers={tickers} notify={notify} />
       </section>
     </div>
   );

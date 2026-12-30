@@ -10,6 +10,7 @@ import { getSettings } from "../settings";
 import { isMarketOpen, isWeekday, MARKET_TZ, nyToday } from "../market/hours";
 import { pruneOldQuotes, refreshCandles, refreshCompanyNews, refreshEarnings, refreshMarketNews, refreshQuote } from "../data/cache";
 import { refreshProfileIfOld } from "../portfolio";
+import { checkAlerts } from "../alerts/check";
 import { aiConfigured } from "../ai/client";
 import { overBudget } from "../ai/budget";
 import { runMarketBrief } from "../ai/jobs/marketBrief";
@@ -68,7 +69,8 @@ export async function startScheduler() {
     const open = isMarketOpen();
     const list = (await allStocks()).filter((st) => open || isCrypto(st.ticker));
     for (const st of list) await refreshQuote(st.id, st.ticker);
-    return `refreshed ${list.length} quotes`;
+    const alerts = await checkAlerts();
+    return `refreshed ${list.length} quotes, ${alerts.fired} alerts fired`;
   });
   add("news", s.news, async () => {
     if (!isMarketOpen()) return;
