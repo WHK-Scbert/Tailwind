@@ -4,6 +4,7 @@ import { getDb } from "../../db";
 import { factorScores, marketBriefs, newsItems } from "../../db/schema";
 import { loadMarketNews, refreshMarketNews } from "../../data/cache";
 import { nyToday } from "../../market/hours";
+import { calendarForPrompt, upcomingEvents } from "../../overview/calendar";
 import { activeFactors, factorScoresForBrief, latestBriefRow } from "../../queries";
 import { getSettings, setRaw } from "../../settings";
 import { assertBudget } from "../budget";
@@ -100,6 +101,8 @@ export async function runMarketBrief(opts: { confirm?: boolean; force?: boolean;
     date,
     headlines: headlines.map((h) => ({ id: h.id, headline: h.headline, summary: h.summary, source: h.source, publishedAt: h.publishedAt })),
     yesterday,
+    // Scheduled releases for the coming week, so the brief can say what the market is waiting for.
+    calendar: calendarForPrompt(upcomingEvents(date, 7).filter((e) => e.importance === "high" || e.date === date)),
   };
   const hash = hashInput("market_brief", { input, factors: factors.map((f) => [f.name, f.description]), webSearch });
   if (!opts.force && prev && prev.inputHash === hash) return { ok: true, skipped: true, briefId: prev.id };

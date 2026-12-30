@@ -10,6 +10,7 @@ export function marketBriefSystem(factors: { name: string; description: string |
   }
 - factors: exactly one entry for every factor in the factor list, using the exact name. score -5..+5, a one or two sentence rationale, driver_indexes (0-based indexes into your drivers array that moved this factor; empty only when score is 0), and confidence.
 - If no driver touches a factor, score it 0 with an empty driver_indexes and say there was no relevant news.
+- The user message also lists the US economic calendar for the coming week (official release dates). Use it as context: the summary may say what markets are waiting for (for example a jobs report or a Fed decision). It is a schedule, not news: never cite it in source_ids, and never state the result of a release that the headlines do not report.
 
 Factor list:
 ${factorListText(factors)}`;
@@ -20,11 +21,15 @@ export function marketBriefUser(input: {
   date: string;
   headlines: { id: string; headline: string; summary: string; source: string; publishedAt: string }[];
   yesterday: { name: string; score: number }[];
+  calendar?: string;
 }) {
   const news = input.headlines.map((h) => `[${h.id}] ${h.publishedAt} · ${h.source}\n${h.headline}\n${h.summary}`).join("\n\n");
   const prev = input.yesterday.length ? input.yesterday.map((f) => `${f.name}: ${f.score >= 0 ? "+" : ""}${f.score}`).join(", ") : "none (first run)";
   return `Date (US Eastern): ${input.date}
 Yesterday's factor scores: ${prev}
+
+Economic calendar, today and the next 7 days (New York time):
+${input.calendar || "(nothing scheduled)"}
 
 ${untrusted("market_news", news || "(no market headlines were available)")}`;
 }
