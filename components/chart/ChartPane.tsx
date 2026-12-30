@@ -76,7 +76,11 @@ interface Props {
 }
 
 const css = (v: string, fallback: string) => (typeof window === "undefined" ? fallback : getComputedStyle(document.documentElement).getPropertyValue(v).trim() || fallback);
-const t = (d: string) => d as Time;
+/**
+ * A bar's date as chart time. Daily bars use the business day; intraday bars ("YYYY-MM-DD HH:MM" on the
+ * exchange's clock) become a timestamp that reads as that clock time, since the chart shows times in UTC.
+ */
+const t = (d: string): Time => (d.length > 10 ? ((Date.parse(`${d.replace(" ", "T")}:00Z`) / 1000) as Time) : (d as Time));
 
 interface Drag {
   hit: Hit;
@@ -205,6 +209,17 @@ export const ChartPane = forwardRef<ChartPaneHandle, Props>(function ChartPane(p
       return s;
     };
     const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false } as const;
+    const intraday = candles[0].date.length > 10;
+    chart.applyOptions({ timeScale: { timeVisible: intraday, secondsVisible: false } });
+
+    // Pre-market and after-hours bars sit on a shaded background. Added first, so it draws behind the price.
+    if (candles.some((c) => c.session)) {
+      const shade = add(chart.addSeries(HistogramSeries, { ...quiet, priceScaleId: "session", base: 0, priceFormat: { type: "price", precision: 0, minMove: 1 } }));
+      const pre = css("--session-pre", "rgba(251, 191, 36, 0.08)");
+      const post = css("--session-post", "rgba(142, 162, 255, 0.09)");
+      shade.setData(candles.map((c) => (c.session ? { time: t(c.date), value: 1, color: c.session === "pre" ? pre : post } : { time: t(c.date) })));
+      chart.priceScale("session").applyOptions({ visible: false, scaleMargins: { top: 0, bottom: 0 } });
+    }
 
     let main: ISeriesApi<SeriesType>;
     const ohlc = (rows: Candle[]) => rows.map((c) => ({ time: t(c.date), open: c.open, high: c.high, low: c.low, close: c.close }));

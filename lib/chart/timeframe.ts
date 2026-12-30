@@ -1,5 +1,5 @@
-// Builds weekly and monthly bars from daily candles.
-import type { Candle, Timeframe } from "./types";
+// Builds weekly and monthly bars from daily candles, and 4-hour bars from 1-hour bars.
+import type { Candle, ExtendedQuote, Timeframe } from "./types";
 
 /** Monday (UTC) of the week a YYYY-MM-DD date falls in. */
 function weekKey(date: string) {
@@ -28,6 +28,65 @@ export function aggregateCandles(daily: Candle[], timeframe: Timeframe): Candle[
     }
   }
   return out;
+}
+
+/** Minutes after midnight of an intraday bar's "YYYY-MM-DD HH:MM" start time. */
+export const minuteOfDay = (date: string) => Number(date.slice(11, 13)) * 60 + Number(date.slice(14, 16));
+
+/**
+ * 4-hour bars from 1-hour bars. Each day is cut into 4-hour blocks counted from the regular open
+ * (`anchor`, minutes after midnight: 570 is 9:30), so the regular session starts a fresh bar.
+ * Pre-market and after-hours bars never share a bar with regular ones.
+ */
+export function fourHourBars(hourly: Candle[], anchor = 570): Candle[] {
+  const out: Candle[] = [];
+  let current = "";
+  for (const c of hourly) {
+    const k = `${c.date.slice(0, 10)}|${c.session ?? ""}|${Math.floor((minuteOfDay(c.date) - anchor) / 240)}`;
+    const last = out[out.length - 1];
+    if (k !== current || !last) {
+      current = k;
+      out.push({ ...c });
+    } else {
+      last.high = Math.max(last.high, c.high);
+      last.low = Math.min(last.low, c.low);
+      last.close = c.close;
+      last.volume += c.volume;
+    }
+  }
+  return out;
+}
+
+/** Bars of the regular session only: drops pre-market and after-hours bars. */
+export const regularSession = (bars: Candle[]) => (bars.some((b) => b.session) ? bars.filter((b) => !b.session) : bars);
+
+/** How many bars from the end cover the last `days` trading days. */
+export function barsInLastDays(bars: { date: string }[], days: number): number {
+  let seen = 0;
+  let day = "";
+  for (let i = bars.length - 1; i >= 0; i--) {
+    const d = bars[i].date.slice(0, 10);
+    if (d !== day) {
+      if (++seen > days) return bars.length - 1 - i;
+      day = d;
+    }
+  }
+  return bars.length;
+}
+
+/**
+ * The latest pre-market or after-hours price from intraday bars, measured against the last regular
+ * close. Null while the regular session is the latest one, or when there are no extended bars.
+ */
+export function extendedFromBars(bars: Candle[], toIso: (date: string) => string): ExtendedQuote | null {
+  const last = bars[bars.length - 1];
+  if (!last?.session) return null;
+  let i = bars.length - 1;
+  while (i >= 0 && bars[i].session) i--;
+  if (i < 0) return null;
+  const ref = bars[i].close;
+  const change = last.close - ref;
+  return { session: last.session, price: last.close, change, changePct: ref ? (change / ref) * 100 : 0, time: toIso(last.date) };
 }
 
 /** Heikin-Ashi candles: smoothed bars that make trends easier to read. Volume and dates are unchanged. */

@@ -7,9 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AiLevel, ChartContext } from "@/lib/chart/context";
 import { marketStructure } from "@/lib/chart/structure";
 import { computeStudy, countsAsIndicator, customOutput, DEFAULT_STUDIES, fitStudies, makeStudy, newId, placementOf, sanitizeStudy, STUDY_COLORS, STUDY_DEFS, STUDY_KINDS, studyTitle, type Study, type StudyKind, type StudyOutput } from "@/lib/chart/studies";
-import { aggregateCandles } from "@/lib/chart/timeframe";
+import { aggregateCandles, barsInLastDays, fourHourBars, regularSession } from "@/lib/chart/timeframe";
 import { atr } from "@/lib/indicators";
-import { DRAWING_TYPES, EMOJI, POINTS_NEEDED, TEXT_TOOLS, TIMEFRAME_LABEL, TIMEFRAMES, TOOL_GROUPS, TOOLS, type Candle, type Drawing, type DrawingType, type Timeframe, type ToolGroupId } from "@/lib/chart/types";
+import { CHART_TIMEFRAME_LABEL, CHART_TIMEFRAMES, DRAWING_TYPES, EMOJI, intervalFor, isIntraday, POINTS_NEEDED, TEXT_TOOLS, TIMEFRAME_LABEL, TOOL_GROUPS, TOOLS, type Candle, type ChartTimeframe, type Drawing, type DrawingType, type ExtendedQuote, type Timeframe, type ToolGroupId } from "@/lib/chart/types";
 import { CustomIndicator } from "@/lib/chart/customIndicator";
 import { IndicatorBuilder } from "./IndicatorBuilder";
 import { runIndicator } from "./runIndicator";
@@ -48,7 +48,25 @@ const RANGES: [string, number][] = [
   ["5Y", 1260],
   ["All", 0],
 ];
+/** Range shortcuts on intraday timeframes, in trading days. 0 shows everything loaded. */
+const INTRADAY_RANGES: [string, number][] = [
+  ["1D", 1],
+  ["5D", 5],
+  ["1M", 21],
+  ["3M", 63],
+  ["All", 0],
+];
 const BARS_PER: Record<Timeframe, number> = { D: 1, W: 5, M: 21 };
+/** How often an open intraday chart and the extended-hours price refresh. */
+const LIVE_REFRESH_MS = 60_000;
+
+interface IntradayData {
+  /** "TICKER:interval" the bars belong to. */
+  key: string;
+  candles: Candle[];
+  regular: { open: number; close: number } | null;
+  source: string;
+}
 const DRAW_COLORS = ["#8ea2ff", "#eef2f7", "#34d399", "#fb7185", "#fbbf24", "#a78bfa", "#2dd4bf", "#f472b6"];
 const LEVEL_COLOR: Record<AiLevel["kind"], string> = { support: "#34d399", resistance: "#fb7185", target: "#8ea2ff", stop: "#fbbf24", pivot: "#8f9bad" };
 
@@ -56,7 +74,9 @@ const SETTINGS_KEY = "mp.chart.settings.v1";
 const drawingsKey = (ticker: string) => `mp.chart.drawings.v1.${ticker}`;
 
 interface Settings {
-  timeframe: Timeframe;
+  timeframe: ChartTimeframe;
+  /** Show pre-market and after-hours bars on intraday timeframes. */
+  extendedHours: boolean;
   chartType: ChartType;
   scale: ScaleMode;
   magnet: boolean;
@@ -132,7 +152,11 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   const [err, setErr] = useState<ApiErr | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [timeframe, setTimeframe] = useState<Timeframe>("D");
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>("D");
+  const [extendedHours, setExtendedHours] = useState(true);
+  const [intraday, setIntraday] = useState<IntradayData | null>(null);
+  const [intradayErr, setIntradayErr] = useState<ApiErr | null>(null);
+  const [extQuote, setExtQuote] = useState<ExtendedQuote | null>(null);
   const [chartType, setChartType] = useState<ChartType>("candles");
   const [scale, setScale] = useState<ScaleMode>("normal");
   const [magnet, setMagnet] = useState(false);
@@ -192,11 +216,53 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
     load();
   }, [load]);
 
+  // Intraday bars load when an intraday timeframe is picked and refresh every minute while the tab is visible.
+  const interval = isIntraday(timeframe) ? intervalFor(timeframe) : null;
+  const intradayKey = interval ? `${ticker}:${interval}` : null;
+  const loadIntraday = useCallback(async () => {
+    if (!interval || !intradayKey) return;
+    const r = await api<{ candles: Candle[]; regular: IntradayData["regular"]; source: string; extended: ExtendedQuote | null }>(`/api/chart/intraday?ticker=${encodeURIComponent(ticker)}&interval=${interval}`);
+    if (r.ok) {
+      setIntraday({ key: intradayKey, candles: r.data.candles, regular: r.data.regular, source: r.data.source });
+      setIntradayErr(null);
+      setExtQuote(r.data.extended);
+    } else setIntradayErr(r.err);
+  }, [ticker, interval, intradayKey]);
+  useEffect(() => {
+    if (!intradayKey) return;
+    setIntradayErr(null);
+    void loadIntraday();
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") void loadIntraday();
+    }, LIVE_REFRESH_MS);
+    return () => clearInterval(id);
+  }, [intradayKey, loadIntraday]);
+
+  // Pre-market and after-hours price, shown on every timeframe. Intraday loads above bring it too.
+  useEffect(() => {
+    if (intradayKey) return;
+    let live = true;
+    const get = async () => {
+      const r = await api<{ extended: ExtendedQuote | null }>(`/api/chart/extended?ticker=${encodeURIComponent(ticker)}`);
+      if (live && r.ok) setExtQuote(r.data.extended);
+    };
+    void get();
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") void get();
+    }, LIVE_REFRESH_MS * 2);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [ticker, intradayKey]);
+  useEffect(() => setExtQuote(null), [ticker]);
+
   // ----- saved layout (this browser) -----
   useEffect(() => {
     const s = readJson<Partial<Settings>>(SETTINGS_KEY);
     if (s) {
-      if (s.timeframe && TIMEFRAMES.includes(s.timeframe)) setTimeframe(s.timeframe);
+      if (s.timeframe && CHART_TIMEFRAMES.includes(s.timeframe)) setTimeframe(s.timeframe);
+      if (typeof s.extendedHours === "boolean") setExtendedHours(s.extendedHours);
       if (s.chartType && CHART_TYPES.includes(s.chartType)) setChartType(s.chartType);
       if (s.scale === "normal" || s.scale === "log" || s.scale === "percent") setScale(s.scale);
       if (typeof s.magnet === "boolean") setMagnet(s.magnet);
@@ -211,16 +277,24 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
     setRestored(true);
   }, [ticker, access.indicators, access.tools]);
   useEffect(() => {
-    if (restored) writeJson(SETTINGS_KEY, { timeframe, chartType, scale, magnet, studies } satisfies Settings);
-  }, [restored, timeframe, chartType, scale, magnet, studies]);
+    if (restored) writeJson(SETTINGS_KEY, { timeframe, extendedHours, chartType, scale, magnet, studies } satisfies Settings);
+  }, [restored, timeframe, extendedHours, chartType, scale, magnet, studies]);
   useEffect(() => {
     if (restored) writeJson(drawingsKey(ticker), drawings);
   }, [restored, ticker, drawings]);
 
   // ----- derived series -----
-  const bars = useMemo(() => aggregateCandles(data?.candles ?? [], timeframe), [data, timeframe]);
+  const intradayBars = intraday && intraday.key === intradayKey ? intraday.candles : null;
+  const bars = useMemo(() => {
+    if (!isIntraday(timeframe)) return aggregateCandles(data?.candles ?? [], timeframe);
+    if (!intradayBars) return [];
+    const shown = extendedHours ? intradayBars : regularSession(intradayBars);
+    return timeframe === "4h" ? fourHourBars(shown, intraday?.regular?.open ?? 0) : shown;
+  }, [data, timeframe, intradayBars, extendedHours, intraday?.regular?.open]);
+  /** Daily-based timeframe for tools that work on daily bars (backtests, AI analysis). */
+  const dailyTimeframe: Timeframe = isIntraday(timeframe) ? "D" : timeframe;
   // Custom indicators run in a Web Worker, so their series arrive a moment after the bars.
-  const barsKey = `${ticker}:${timeframe}:${bars.length}:${bars[bars.length - 1]?.date ?? ""}:${bars[bars.length - 1]?.close ?? ""}`;
+  const barsKey = `${ticker}:${timeframe}:${extendedHours}:${bars.length}:${bars[bars.length - 1]?.date ?? ""}:${bars[bars.length - 1]?.close ?? ""}`;
   useEffect(() => {
     let live = true;
     for (const s of studies) {
@@ -372,13 +446,16 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   }, []);
 
   const getContext = useCallback((): ChartContext => {
+    // AI analysis reads stored daily bars, so intraday anchors and the visible range go by their day.
+    const day = (d: string) => d.slice(0, 10);
+    const visible = pane.current?.visibleDates() ?? null;
     return {
-      timeframe,
+      timeframe: dailyTimeframe,
       studies: studies.filter((s) => !s.hidden).map((s) => ({ kind: s.kind, params: s.params })),
-      drawings: (hideDrawings ? [] : drawings).slice(-40).map((d) => ({ type: d.type, points: d.points.slice(0, 2), text: d.text?.slice(0, 80) || undefined, source: d.source === "ai" ? ("ai" as const) : undefined })),
-      visible: pane.current?.visibleDates() ?? null,
+      drawings: (hideDrawings ? [] : drawings).slice(-40).map((d) => ({ type: d.type, points: d.points.slice(0, 2).map((p) => ({ date: day(p.date), price: p.price })), text: d.text?.slice(0, 80) || undefined, source: d.source === "ai" ? ("ai" as const) : undefined })),
+      visible: visible ? { from: day(visible.from), to: day(visible.to) } : null,
     };
-  }, [timeframe, studies, drawings, hideDrawings]);
+  }, [dailyTimeframe, studies, drawings, hideDrawings]);
 
   // ----- studies -----
   const indicatorCount = studies.filter(countsAsIndicator).length;
@@ -421,12 +498,13 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   // ----- view -----
   const showRange = (label: string, dailyBars: number) => {
     if (dailyBars === 0) return pane.current?.show();
+    if (isIntraday(timeframe)) return pane.current?.show(Math.max(5, barsInLastDays(bars, dailyBars)));
     if (dailyBars < 0) {
       const year = bars[bars.length - 1]?.date.slice(0, 4);
       const n = bars.filter((b) => b.date.slice(0, 4) === year).length;
       return pane.current?.show(Math.max(n, 5));
     }
-    pane.current?.show(Math.max(5, Math.round(dailyBars / BARS_PER[timeframe])));
+    pane.current?.show(Math.max(5, Math.round(dailyBars / BARS_PER[dailyTimeframe])));
   };
   const screenshot = () => {
     const canvas = pane.current?.screenshot();
@@ -435,7 +513,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `${ticker}-${timeframe}-${bars[bars.length - 1]?.date ?? "chart"}.png`;
+      a.download = `${ticker}-${timeframe}-${(bars[bars.length - 1]?.date ?? "chart").replace(/[ :]/g, "")}.png`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
@@ -499,7 +577,8 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
   if (!data || data.candles.length === 0) return <EmptyState title="No price history stored yet">Candles load when the stock is added and after each market close.</EmptyState>;
 
   const idx = hover !== null && hover < bars.length ? hover : bars.length - 1;
-  const bar = bars[idx];
+  // While intraday bars load, the legend shows the last daily bar.
+  const bar = bars[idx] ?? data.candles[data.candles.length - 1];
   const prev = bars[idx - 1];
   const change = prev ? bar.close - prev.close : 0;
   const changePct = prev && prev.close ? (change / prev.close) * 100 : 0;
@@ -573,12 +652,22 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           )}
           <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
           <div role="group" aria-label="Timeframe" className="flex">
-            {TIMEFRAMES.map((tf) => (
-              <button key={tf} className={`${BAR_BTN} num`} aria-pressed={timeframe === tf} title={TIMEFRAME_LABEL[tf]} onClick={() => setTimeframe(tf)}>
+            {CHART_TIMEFRAMES.map((tf) => (
+              <button key={tf} className={`${BAR_BTN} num`} aria-pressed={timeframe === tf} title={CHART_TIMEFRAME_LABEL[tf]} onClick={() => setTimeframe(tf)}>
                 {tf}
               </button>
             ))}
           </div>
+          {isIntraday(timeframe) && intraday?.regular !== null && (
+            <button
+              className={`${BAR_BTN} num`}
+              aria-pressed={extendedHours}
+              title={extendedHours ? "Hide pre-market and after-hours bars" : "Show pre-market and after-hours bars"}
+              onClick={() => setExtendedHours((v) => !v)}
+            >
+              Ext
+            </button>
+          )}
           <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
           <button className={BAR_BTN} aria-haspopup="menu" aria-expanded={menu === "type"} onClick={() => setMenu(menu === "type" ? null : "type")}>
             {CHART_TYPE_LABEL[chartType]} <Icon name="chevron" size={14} />
@@ -775,7 +864,7 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
             forecast={forecast}
             tradeMarkers={btOpen ? tradeMarkers : null}
             candles={bars}
-            seriesKey={`${ticker}:${timeframe}`}
+            seriesKey={`${ticker}:${timeframe}:${isIntraday(timeframe) && extendedHours}`}
             chartType={chartType}
             scale={scale}
             outputs={outputs}
@@ -801,8 +890,17 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           <div className="pointer-events-none absolute left-2 top-1.5 z-10 flex max-w-[calc(100%-5rem)] flex-col gap-0.5 text-xs">
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-medium">
-                {ticker} · {TIMEFRAME_LABEL[timeframe]}
+                {ticker} · {CHART_TIMEFRAME_LABEL[timeframe]}
               </span>
+              {extQuote && (
+                <span className="num rounded bg-raised/90 px-1" title={`Last ${extQuote.session === "pre" ? "pre-market" : "after-hours"} trade at ${new Date(extQuote.time).toLocaleString()}`}>
+                  <span className="text-fg2">{extQuote.session === "pre" ? "Pre-market" : "After hours"}</span> {fmtPrice(extQuote.price)}{" "}
+                  <span style={{ color: extQuote.change >= 0 ? "var(--pos-mid)" : "var(--neg-mid)" }}>
+                    {extQuote.change >= 0 ? "+" : ""}
+                    {extQuote.changePct.toFixed(2)}%
+                  </span>
+                </span>
+              )}
               <span className="num flex flex-wrap gap-x-2" style={{ color: tone }}>
                 <span>
                   <span className="text-fg2">O</span> {fmtPrice(bar.open)}
@@ -822,7 +920,10 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
                   {changePct.toFixed(2)}%)
                 </span>
               </span>
-              <span className="num text-fg2">{bar.date}</span>
+              <span className="num text-fg2">
+                {bar.date}
+                {bar.session ? ` · ${bar.session === "pre" ? "pre-market" : "after hours"}` : ""}
+              </span>
             </div>
             {overlayStudies.map(legendRow)}
             {paneRows.filter((r) => r.pane === null).map((r) => legendRow(r.out))}
@@ -834,6 +935,19 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
                 {legendRow(r.out)}
               </div>
             ))}
+
+          {/* Intraday bars loading or failed */}
+          {isIntraday(timeframe) && !intradayBars && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-surface/80 p-6">
+              {intradayErr ? (
+                <div className="max-w-md">
+                  <ErrorState err={intradayErr} onRetry={loadIntraday} />
+                </div>
+              ) : (
+                <p className="text-sm text-fg2">Loading {CHART_TIMEFRAME_LABEL[timeframe].toLowerCase()} bars…</p>
+              )}
+            </div>
+          )}
 
           {/* Hint while placing a drawing */}
           {tool && (
@@ -959,9 +1073,9 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
           />
         )}
         {btOpen && data && (
-          <BacktestPanel ticker={ticker} daily={data.candles} timeframe={timeframe} onClose={() => setBtOpen(false)} onTrades={setTradeMarkers} onFocusTrade={(from, to) => pane.current?.focusDates(from, to)} />
+          <BacktestPanel ticker={ticker} daily={data.candles} timeframe={dailyTimeframe} onClose={() => setBtOpen(false)} onTrades={setTradeMarkers} onFocusTrade={(from, to) => pane.current?.focusDates(from, to)} />
         )}
-        {aiOpen && <AiPanel ticker={ticker} timeframeLabel={TIMEFRAME_LABEL[timeframe]} getContext={getContext} onPlotLevels={plotLevels} onClose={() => setAiOpen(false)} />}
+        {aiOpen && <AiPanel ticker={ticker} timeframeLabel={TIMEFRAME_LABEL[dailyTimeframe]} getContext={getContext} onPlotLevels={plotLevels} onClose={() => setAiOpen(false)} />}
       </div>
 
       {upsell && <UpgradeDialog what={upsell} onClose={() => setUpsell(null)} />}
@@ -987,13 +1101,14 @@ export function ChartWorkspace({ ticker, variant = "embedded", onSymbolSearch, t
       {/* Bottom bar */}
       <div className="flex items-center gap-1 border-t border-line px-2 py-0.5">
         <div role="group" aria-label="Range" className="flex overflow-x-auto">
-          {RANGES.map(([label, n]) => (
+          {(isIntraday(timeframe) ? INTRADAY_RANGES : RANGES).map(([label, n]) => (
             <button key={label} className={`${BAR_BTN} num h-7`} onClick={() => showRange(label, n)}>
               {label}
             </button>
           ))}
         </div>
         <p className="ml-auto hidden truncate text-[11px] text-fg2 md:block">
+          {isIntraday(timeframe) && intraday?.source ? `${intraday.source}${intraday.regular && extendedHours ? " · shaded bars are pre-market and after hours" : ""} · ` : ""}
           Drawings and layout are saved in this browser · E marks an earnings date · Charts by{" "}
           <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="underline">
             TradingView Lightweight Charts™
