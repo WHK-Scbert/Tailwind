@@ -250,6 +250,7 @@ export function mapFundamentals(ticker: string, s: Any, fetchedAt = new Date().t
     source: "yahoo",
     fetchedAt,
     currency: fd.financialCurrency ?? pr.currency ?? sd.currency ?? null,
+    name: typeof (pr.longName ?? pr.shortName) === "string" ? String(pr.longName ?? pr.shortName) : null,
     valuation: {
       marketCap: num(pr.marketCap) ?? num(sd.marketCap),
       enterpriseValue: num(ks.enterpriseValue),
@@ -326,6 +327,13 @@ export function mapFundamentals(ticker: string, s: Any, fetchedAt = new Date().t
 export async function getFundamentals(ticker: string): Promise<Fundamentals> {
   const s: Any = await call(`fundamentals ${ticker}`, (y) => y.quoteSummary(ticker, { modules: [...FUNDAMENTAL_MODULES] }, LOOSE));
   return mapFundamentals(ticker, s);
+}
+
+/** Tickers Yahoo lists as similar to this one ("people also watch"), best match first. */
+export async function getSimilarSymbols(ticker: string): Promise<string[]> {
+  const r: Any = await call(`similar ${ticker}`, (y) => y.recommendationsBySymbol(ticker, {}, LOOSE));
+  const row = Array.isArray(r) ? r[0] : r;
+  return (row?.recommendedSymbols ?? []).map((x: Any) => String(x?.symbol ?? "")).filter(Boolean);
 }
 
 /** Stock splits since 1985, oldest first. `ratio` is new shares per old share. */

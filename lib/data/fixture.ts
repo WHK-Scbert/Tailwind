@@ -196,6 +196,15 @@ export class FixtureProvider implements MarketDataProvider {
 }
 
 /** Deterministic made-up fundamentals for offline mode. `source: "sample"` so the UI labels them. */
+/** Sample "similar stocks": the other sample tickers, same sector first. Crypto gets crypto. */
+export function fixturePeers(ticker: string): string[] {
+  const own = meta(ticker);
+  const crypto = isCrypto(ticker);
+  return Object.keys(KNOWN)
+    .filter((t) => t !== ticker && isCrypto(t) === crypto)
+    .sort((a, b) => Number(KNOWN[b].sector === own.sector) - Number(KNOWN[a].sector === own.sector));
+}
+
 export function fixtureFundamentals(ticker: string): Fundamentals {
   const r = rng(hash(`${ticker}-fundamentals`));
   const between = (lo: number, hi: number, dp = 2) => {
@@ -225,6 +234,7 @@ export function fixtureFundamentals(ticker: string): Fundamentals {
     // Fixed per day so the same sample is returned (and cached by Claude) all day.
     fetchedAt: `${ymd(new Date())}T00:00:00.000Z`,
     currency: "USD",
+    name: meta(ticker).name,
     valuation: {
       marketCap,
       enterpriseValue,

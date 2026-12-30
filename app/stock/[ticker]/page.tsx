@@ -118,6 +118,9 @@ export default async function StockPage({ params }: { params: Promise<{ ticker: 
             <Link href={`/team?ticker=${encodeURIComponent(stock.ticker)}`} className="btn btn-primary" style={{ color: "var(--on-accent)" }}>
               Run agent team on {stock.ticker}
             </Link>
+            <Link href={`/compare?t=${encodeURIComponent(stock.ticker)}&peers=1`} className="btn">
+              Compare with peers
+            </Link>
             <RemoveStockButton ticker={stock.ticker} />
           </div>
         </div>

@@ -59,6 +59,18 @@ Tables are created on first use, so there is no migration step. Settings shows w
 
 Data from the earlier SQLite version (`data/market-pulse.db`) is not carried over. The file is left where it is.
 
+## Compare
+
+Open **Compare** in the header, or **Compare with peers** on a stock page.
+
+- Up to six tickers (stocks or cryptocurrencies) on one chart, rebased to percent change from the start of the range (1M to 5Y), on the days every one of them traded.
+- A table of change, worst drop, volatility and correlation with the first ticker over the range.
+- A side-by-side table of valuation, growth, margins, balance sheet, dividends and analyst figures, with the best value in each row in bold.
+- **Add stocks similar to …** fills the list from Yahoo Finance's similar-stocks list (kept for a week in `doc_cache`).
+- The list is in the address (`/compare?t=AAPL,MSFT`), so a comparison can be bookmarked.
+
+How it is built: `/api/compare` (`lib/compare/index.ts`) reads prices through `chartCandles`, like the Chart page, and fundamentals through `loadFundamentals`. The maths and table rows are in `lib/compare/math.ts` and `lib/compare/metrics.ts`, shared with the browser.
+
 ## Agent team
 
 Open **Agent team** in the header.
