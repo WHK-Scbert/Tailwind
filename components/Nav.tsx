@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/holdings", label: "Holdings", match: (p: string) => p.startsWith("/holdings") },
   { href: "/radar", label: "Radar", match: (p: string) => p.startsWith("/radar") },
   { href: "/chart", label: "Chart", match: (p: string) => p.startsWith("/chart") },
+  { href: "/courses", label: "Courses", match: (p: string) => p.startsWith("/courses") },
   { href: "/team", label: "Agent team", match: (p: string) => p.startsWith("/team") },
   { href: "/settings", label: "Settings", match: (p: string) => p.startsWith("/settings"), ownerOnly: true },
 ];

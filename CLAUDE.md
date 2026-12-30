@@ -43,3 +43,9 @@ The design spec is the source of truth for behaviour. README.md lists where the 
 - A cryptocurrency is a ticker in the form `BTC-USD` (`isCrypto` in `lib/asset.ts`, pure, shared with client code). Check tickers with `validTicker`, not a local regex.
 - `getProvider()` wraps every provider in `CryptoAwareProvider`: crypto quotes, candles, profile, news and search come from Yahoo Finance (the sample provider in demo mode), whatever serves stocks. A cryptocurrency has no earnings, fundamentals, financials, valuation or insiders: the stock page leaves those tabs out and the score shares the earnings weight among the other three (`weightsFor`).
 - The app is analysis only. No trading, wallet or transfer features.
+
+## Courses
+
+- Courses (`/courses`, `lib/courses/`) are education only: they explain how things work and never say what to buy or sell, name a price target or promise a return. Every course and lesson page shows the disclaimer from `lib/courses/strings.ts`.
+- The outline (courses, lesson order, exercise links) is in `lib/courses/catalog.ts`, the same for every language. Lesson text is per language in `lib/courses/content/<locale>/`; Thai is written, and `en` or `zh` is added by writing that folder and listing it in `CONTENT` in `lib/courses/index.ts`. `tests/courses.test.ts` checks every language has every lesson.
+- Course pages make no database, provider or Claude calls. Lesson progress is kept in localStorage only.
